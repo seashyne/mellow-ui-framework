@@ -1,0 +1,603 @@
+--[[
+    MellowUI / Components / init.lua
+    Built-in component helpers — thin wrappers around createElement
+    that match the Python API 1-to-1.
+
+    All helpers are callable and return a MellowUI Element.
+]]
+
+local Element = require(script.Parent.Parent.Runtime.Element)
+local Context = require(script.Parent.Parent.Runtime.Context)
+local Responsive = require(script.Parent.Parent.Runtime.Responsive)
+local create  = Element.create
+
+local Components = {}
+
+local theme = {
+    Primary = "#8050ff",
+    PrimaryHover = "#9064ff",
+    Secondary = "#2a2a3a",
+    Surface = "#1a1a2e",
+    SurfaceRaised = "#20203a",
+    Stroke = "#3a3a5a",
+    Text = "#f0f0ff",
+    TextMuted = "#aaaacc",
+}
+
+local styleRegistry = {}
+
+local function splitArgs(value)
+    local args = {}
+    for part in string.gmatch(value, "([^,]+)") do
+        table.insert(args, string.gsub(part, "^%s*(.-)%s*$", "%1"))
+    end
+    return args
+end
+
+local function isResponsiveMap(value)
+    return type(value) == "table"
+        and (value.phone ~= nil or value.tablet ~= nil or value.desktop ~= nil
+            or value.touch ~= nil or value.mouse ~= nil or value.default ~= nil)
+end
+
+local function resolveStyleValue(value, axis)
+    if isResponsiveMap(value) then
+        return resolveStyleValue(Responsive.value(value), axis)
+    end
+
+    if type(value) ~= "string" then
+        return value
+    end
+
+    local viewport = Responsive.viewport()
+    local trimmed = string.gsub(value, "^%s*(.-)%s*$", "%1")
+
+    local inner = string.match(trimmed, "^min%((.*)%)$")
+    if inner then
+        local args = splitArgs(inner)
+        return math.min(resolveStyleValue(args[1], axis) or 0, resolveStyleValue(args[2], axis) or 0)
+    end
+
+    inner = string.match(trimmed, "^max%((.*)%)$")
+    if inner then
+        local args = splitArgs(inner)
+        return math.max(resolveStyleValue(args[1], axis) or 0, resolveStyleValue(args[2], axis) or 0)
+    end
+
+    inner = string.match(trimmed, "^clamp%((.*)%)$")
+    if inner then
+        local args = splitArgs(inner)
+        local low = resolveStyleValue(args[1], axis) or 0
+        local mid = resolveStyleValue(args[2], axis) or 0
+        local high = resolveStyleValue(args[3], axis) or mid
+        return math.clamp(mid, low, high)
+    end
+
+    inner = string.match(trimmed, "^calc%((.*)%)$")
+    if inner then
+        return resolveStyleValue(inner, axis)
+    end
+
+    local left, op, right = string.match(trimmed, "^(.-)%s*([%+%-])%s*(.-)$")
+    if left and right and left ~= "" and right ~= "" then
+        local a = resolveStyleValue(left, axis) or 0
+        local b = resolveStyleValue(right, axis) or 0
+        return op == "+" and (a + b) or (a - b)
+    end
+
+    if trimmed == "screen" then
+        return axis == "x" and viewport.X or viewport.Y
+    end
+
+    local number = tonumber(string.match(trimmed, "^([%d%.%-]+)px$"))
+    if number then return number end
+
+    number = tonumber(string.match(trimmed, "^([%d%.%-]+)vw$"))
+    if number then return viewport.X * number / 100 end
+
+    number = tonumber(string.match(trimmed, "^([%d%.%-]+)vh$"))
+    if number then return viewport.Y * number / 100 end
+
+    number = tonumber(string.match(trimmed, "^([%d%.%-]+)%%$"))
+    if number then return tostring(number) .. "%" end
+
+    return tonumber(trimmed) or trimmed
+end
+
+local function resolveColor(value)
+    if type(value) == "string" and string.sub(value, 1, 1) ~= "#" and theme[value] then
+        return theme[value]
+    end
+    return value
+end
+
+local function mergeStyle(target, style)
+    if not style then return end
+    if isResponsiveMap(style) then
+        style = Responsive.value(style)
+    end
+    if type(style) ~= "table" then return end
+
+    local width = style.width or style.w
+    local height = style.height or style.h
+    if width ~= nil or height ~= nil then
+        local base = target.Size or {0, 0}
+        target.Size = {
+            width ~= nil and resolveStyleValue(width, "x") or base[1],
+            height ~= nil and resolveStyleValue(height, "y") or base[2],
+        }
+    end
+
+    local maxWidth = style.maxWidth
+    local maxHeight = style.maxHeight
+    local minWidth = style.minWidth
+    local minHeight = style.minHeight
+    if maxWidth ~= nil or maxHeight ~= nil or minWidth ~= nil or minHeight ~= nil then
+        target._StyleChildren = target._StyleChildren or {}
+        table.insert(target._StyleChildren, create("SizeConstraint", {
+            MaxSize = {
+                maxWidth ~= nil and resolveStyleValue(maxWidth, "x") or 100000,
+                maxHeight ~= nil and resolveStyleValue(maxHeight, "y") or 100000,
+            },
+            MinSize = {
+                minWidth ~= nil and resolveStyleValue(minWidth, "x") or 0,
+                minHeight ~= nil and resolveStyleValue(minHeight, "y") or 0,
+            },
+        }))
+    end
+
+    if style.padding ~= nil then target.Padding = resolveStyleValue(style.padding, "x") end
+    if style.gap ~= nil then target.Gap = resolveStyleValue(style.gap, "x") end
+    if style.radius ~= nil then target.Radius = resolveStyleValue(style.radius, "x") end
+    if style.bg ~= nil then target.BackgroundColor = resolveColor(style.bg) end
+    if style.background ~= nil then target.BackgroundColor = resolveColor(style.background) end
+    if style.backgroundColor ~= nil then target.BackgroundColor = resolveColor(style.backgroundColor) end
+    if style.textColor ~= nil then target.TextColor = resolveColor(style.textColor) end
+    if style.color ~= nil then target.TextColor = resolveColor(style.color) end
+    if style.font ~= nil then target.Font = style.font end
+    if style.textSize ~= nil then target.TextSize = resolveStyleValue(style.textSize, "y") end
+    if style.align ~= nil then target.Align = style.align end
+    if style.justify ~= nil then target.Justify = style.justify end
+    if style.opacity ~= nil then target.BackgroundTransparency = 1 - style.opacity end
+    if style.overflow == "clip" or style.overflow == "hidden" or style.overflow == "scroll" then
+        target.ClipsDescendants = true
+    end
+
+    if style.scale ~= nil then
+        target._StyleChildren = target._StyleChildren or {}
+        table.insert(target._StyleChildren, create("Scale", {
+            Scale = resolveStyleValue(style.scale, "x"),
+        }))
+    end
+
+    if style.aspect ~= nil or style.aspectRatio ~= nil then
+        target._StyleChildren = target._StyleChildren or {}
+        table.insert(target._StyleChildren, create("AspectRatio", {
+            Ratio = style.aspect or style.aspectRatio,
+        }))
+    end
+end
+
+local function applyClassesAndStyle(props, target)
+    local class = props and (props.class or props.Class)
+    if type(class) == "string" then
+        mergeStyle(target, styleRegistry[class])
+    elseif type(class) == "table" then
+        if #class > 0 then
+            for _, item in ipairs(class) do
+                if type(item) == "string" then
+                    mergeStyle(target, styleRegistry[item])
+                else
+                    mergeStyle(target, item)
+                end
+            end
+        else
+            mergeStyle(target, class)
+        end
+    end
+    mergeStyle(target, props and (props.style or props.Style))
+end
+
+local function copyProps(props)
+    local merged = {}
+    if props then
+        for k, v in pairs(props) do
+            if type(k) ~= "number" and k ~= "class" and k ~= "Class" and k ~= "style" and k ~= "Style" then
+                merged[k] = v
+            end
+        end
+    end
+    applyClassesAndStyle(props, merged)
+    return merged
+end
+
+local function appendChildren(target, children)
+    if children == nil then return end
+    if Element.isElement(children) then
+        table.insert(target, children)
+        return
+    end
+    if type(children) == "table" then
+        for _, child in ipairs(children) do
+            appendChildren(target, child)
+        end
+        return
+    end
+    table.insert(target, children)
+end
+
+local function withChildren(props, firstChildren)
+    local merged = copyProps(props)
+    local children = {}
+    appendChildren(children, firstChildren)
+    appendChildren(children, merged._StyleChildren)
+    merged._StyleChildren = nil
+    appendChildren(children, props)
+    appendChildren(children, merged.Children)
+    merged.Children = children
+    return merged
+end
+
+local function normalizeProps(props)
+    return withChildren(props)
+end
+
+local function normalizeActionProps(props, onClick)
+    if type(props) == "function" then
+        return { OnClick = props }
+    end
+    local merged = normalizeProps(props)
+    if onClick then
+        merged.OnClick = onClick
+    end
+    return merged
+end
+
+function Components.Theme(tokens)
+    for k, v in pairs(tokens or {}) do
+        theme[k] = v
+    end
+    return theme
+end
+
+function Components.StyleSheet(definitions)
+    for name, style in pairs(definitions or {}) do
+        styleRegistry[name] = style
+    end
+    return definitions or {}
+end
+
+function Components.Provider(ctx, value, props)
+    local children = props
+    if type(props) == "function" then
+        children = { create(props, {}) }
+    end
+    return create("Provider", {
+        Context = ctx,
+        Value = value,
+        Children = children,
+    })
+end
+
+function Components.provide(ctx, value, props)
+    return Components.Provider(ctx, value, props)
+end
+
+function Components.useContext(ctx)
+    return Context.get(ctx)
+end
+
+function Components.device()
+    return Responsive.info()
+end
+
+function Components.breakpoint()
+    return Responsive.breakpoint()
+end
+
+function Components.isPhone()
+    return Responsive.isPhone()
+end
+
+function Components.isTablet()
+    return Responsive.isTablet()
+end
+
+function Components.isDesktop()
+    return Responsive.isDesktop()
+end
+
+function Components.responsive(options)
+    return Responsive.value(options)
+end
+
+function Components.color(name)
+    return theme[name] or name
+end
+
+Components.styles = {}
+
+function Components.styles.Card(props)
+    local merged = normalizeProps(props)
+    local existingChildren = merged.Children
+    merged.BackgroundColor = merged.BackgroundColor or theme.Surface
+    merged.BorderSizePixel = merged.BorderSizePixel or 0
+    merged.Children = {
+        Components.Corner(merged.Radius or 12),
+        Components.Stroke({
+            Thickness = merged.StrokeThickness or 1,
+            Color = merged.StrokeColor or theme.Stroke,
+            Transparency = merged.StrokeTransparency,
+        }),
+        Components.Padding({ All = merged.Padding or 16 }),
+    }
+    appendChildren(merged.Children, existingChildren)
+    merged.Radius = nil
+    merged.Padding = nil
+    merged.StrokeColor = nil
+    merged.StrokeThickness = nil
+    merged.StrokeTransparency = nil
+    return merged
+end
+
+function Components.styles.PrimaryButton(props)
+    local merged = normalizeActionProps(props)
+    local existingChildren = merged.Children
+    merged.BackgroundColor = merged.BackgroundColor or theme.Primary
+    merged.TextColor = merged.TextColor or "#ffffff"
+    merged.TextSize = merged.TextSize or 16
+    merged.Font = merged.Font or "GothamMedium"
+    merged.BorderSizePixel = merged.BorderSizePixel or 0
+    local minButtonSize = merged.MinSize or {Responsive.minButtonSize(), Responsive.minButtonSize()}
+    merged.Children = {
+        Components.Corner(merged.Radius or 10),
+        Components.SizeConstraint({ MinSize = minButtonSize }),
+    }
+    appendChildren(merged.Children, existingChildren)
+    merged.Radius = nil
+    merged.MinSize = nil
+    return merged
+end
+
+function Components.styles.SecondaryButton(props)
+    local merged = Components.styles.PrimaryButton(props)
+    merged.BackgroundColor = (type(props) == "table" and props.BackgroundColor) or theme.Secondary
+    merged.TextColor = (type(props) == "table" and props.TextColor) or theme.Text
+    return merged
+end
+
+-- Screen(props)
+-- Maps to a ScreenGui. Use as your root container.
+function Components.Screen(props)
+    return create("Screen", normalizeProps(props))
+end
+
+-- Frame(props)
+-- Basic container frame, transparent background by default.
+function Components.Frame(props)
+    return create("Frame", normalizeProps(props))
+end
+
+function Components.VStack(props)
+    local merged = withChildren(props, {
+        Components.ListLayout({
+            Padding = props and props.Gap or 8,
+            FillDirection = "Vertical",
+            HorizontalAlignment = props and props.Align or "Center",
+            VerticalAlignment = props and props.Justify or "Top",
+            SortOrder = "LayoutOrder",
+        }),
+        props and props.Padding and Components.Padding({ All = props.Padding }) or nil,
+    })
+    merged.Gap = nil
+    merged.Align = nil
+    merged.Justify = nil
+    merged.Padding = nil
+    return create("Frame", merged)
+end
+
+function Components.HStack(props)
+    local merged = withChildren(props, {
+        Components.ListLayout({
+            Padding = props and props.Gap or 8,
+            FillDirection = "Horizontal",
+            HorizontalAlignment = props and props.Justify or "Left",
+            VerticalAlignment = props and props.Align or "Center",
+            SortOrder = "LayoutOrder",
+        }),
+        props and props.Padding and Components.Padding({ All = props.Padding }) or nil,
+    })
+    merged.Gap = nil
+    merged.Align = nil
+    merged.Justify = nil
+    merged.Padding = nil
+    return create("Frame", merged)
+end
+
+Components.Column = Components.VStack
+Components.Row = Components.HStack
+
+function Components.Center(props)
+    local merged = normalizeProps(props)
+    merged.Size = merged.Size or {"100%", "100%"}
+    return Components.VStack({
+        Name = merged.Name,
+        Size = merged.Size,
+        Position = merged.Position,
+        AnchorPoint = merged.AnchorPoint,
+        BackgroundColor = merged.BackgroundColor,
+        BackgroundTransparency = merged.BackgroundTransparency,
+        Visible = merged.Visible,
+        ZIndex = merged.ZIndex,
+        Align = "Center",
+        Justify = "Center",
+        Children = merged.Children,
+    })
+end
+
+function Components.Card(props)
+    return create("Frame", Components.styles.Card(props))
+end
+
+function Components.CenterCard(props)
+    return Components.Center({
+        Children = {
+            Components.Card(props),
+        },
+    })
+end
+
+function Components.SafeArea(props)
+    local merged = normalizeProps(props)
+    local existingChildren = merged.Children
+    merged.Size = merged.Size or {"100%", "100%"}
+    merged.Children = {
+        Components.Padding(Responsive.safePadding({
+            All = merged.Padding or 0,
+            Top = merged.Top,
+            Bottom = merged.Bottom,
+            Left = merged.Left,
+            Right = merged.Right,
+        })),
+    }
+    appendChildren(merged.Children, existingChildren)
+    merged.Padding = nil
+    merged.Top = nil
+    merged.Bottom = nil
+    merged.Left = nil
+    merged.Right = nil
+    return create("Frame", merged)
+end
+
+function Components.Scale(value)
+    if type(value) == "table" then
+        return create("Scale", {
+            Scale = value.Scale or Responsive.scale(),
+        })
+    end
+    return create("Scale", {
+        Scale = value or Responsive.scale(),
+    })
+end
+
+function Components.AspectRatio(ratio)
+    if type(ratio) == "table" then
+        return create("AspectRatio", ratio)
+    end
+    return create("AspectRatio", { Ratio = ratio or 1 })
+end
+
+function Components.SizeConstraint(props)
+    return create("SizeConstraint", props or {})
+end
+
+function Components.Title(text: string, props)
+    local merged = normalizeProps(props)
+    merged.Size = merged.Size or {"100%", 44}
+    merged.TextColor = merged.TextColor or theme.Text
+    merged.TextSize = merged.TextSize or 24
+    merged.Font = merged.Font or "GothamBold"
+    return Components.TextLabel(text, merged)
+end
+
+function Components.MutedText(text: string, props)
+    local merged = normalizeProps(props)
+    merged.TextColor = merged.TextColor or theme.TextMuted
+    merged.TextSize = merged.TextSize or 14
+    merged.Font = merged.Font or "Gotham"
+    return Components.TextLabel(text, merged)
+end
+
+-- TextLabel(text, props?)
+-- Static text. BackgroundTransparency defaults to 1.
+function Components.TextLabel(text: string, props)
+    local merged = normalizeProps(props)
+    if merged.Text == nil then merged.Text = text or "" end
+    return create("TextLabel", merged)
+end
+
+-- Button(text, props?)
+-- Clickable TextButton. Wire clicks with props.OnClick = function() ... end
+function Components.Button(text: string, props, onClick)
+    local merged = normalizeActionProps(props, onClick)
+    if merged.Text == nil then merged.Text = text or "" end
+    return create("Button", merged)
+end
+
+function Components.PrimaryButton(text: string, props, onClick)
+    return Components.Button(text, Components.styles.PrimaryButton(normalizeActionProps(props, onClick)))
+end
+
+function Components.SecondaryButton(text: string, props, onClick)
+    return Components.Button(text, Components.styles.SecondaryButton(normalizeActionProps(props, onClick)))
+end
+
+-- ImageLabel(imageId, props?)
+-- Displays a Roblox asset image.
+-- imageId should be a full asset URI: "rbxassetid://12345678"
+function Components.ImageLabel(imageId: string, props)
+    local merged = normalizeProps(props)
+    if merged.Image == nil then merged.Image = imageId or "" end
+    return create("ImageLabel", merged)
+end
+
+-- ImageButton(imageId, props?)
+-- Clickable image button. Wire clicks with props.OnClick.
+function Components.ImageButton(imageId: string, props, onClick)
+    local merged = normalizeActionProps(props, onClick)
+    if merged.Image == nil then merged.Image = imageId or "" end
+    return create("ImageButton", merged)
+end
+
+-- TextBox(placeholder, props?)
+-- Input field. Wire changes with props.OnChanged = function(text) ... end
+function Components.TextBox(placeholder: string, props)
+    local merged = normalizeProps(props)
+    if merged.PlaceholderText == nil then merged.PlaceholderText = placeholder or "" end
+    return create("TextBox", merged)
+end
+
+-- ScrollingFrame(props)
+-- Scrollable container. Set CanvasSize for scroll range.
+function Components.ScrollingFrame(props)
+    return create("ScrollingFrame", normalizeProps(props))
+end
+
+-- ProgressBar(value, props?)
+-- Custom compound component. value is 0–1.
+function Components.ProgressBar(value: number, props)
+    local merged = normalizeProps(props)
+    merged.Value = math.clamp(tonumber(value) or 0, 0, 1)
+    return create("ProgressBar", merged)
+end
+
+-- ── Layout helpers ────────────────────────────────────────────────────────────
+
+-- ListLayout(props?)
+-- UIListLayout. Common props: Padding, FillDirection, HorizontalAlignment.
+function Components.ListLayout(props)
+    return create("ListLayout", props or {})
+end
+
+-- Padding(props)
+-- UIPadding. Props: All (number), Top, Bottom, Left, Right.
+function Components.Padding(props)
+    return create("Padding", props or {})
+end
+
+-- Corner(radius?)
+-- UICorner. radius is pixels (number) or UDim. Defaults to 8px.
+function Components.Corner(radius)
+    if type(radius) == "number" or typeof(radius) == "UDim" then
+        return create("Corner", { Radius = radius })
+    end
+    return create("Corner", radius or {})
+end
+
+-- Stroke(props?)
+-- UIStroke. Props: Thickness, Color (hex string or Color3), Transparency.
+function Components.Stroke(props)
+    return create("Stroke", props or {})
+end
+
+return Components

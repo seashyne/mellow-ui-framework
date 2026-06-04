@@ -1,0 +1,191 @@
+--[[
+    MellowUI / init.lua
+    Public API for the Mellow UI Framework — Roblox Luau edition.
+
+    Drop the MellowUI folder into ReplicatedStorage (or ServerScriptService
+    for server GUIs), then in a LocalScript:
+
+        local UI = require(game.ReplicatedStorage.MellowUI)
+
+        local function App(props)
+            return UI.Screen({
+                Name = "MyScreen",
+                Children = {
+                    UI.TextLabel("Hello Mellow!", {
+                        Size     = {300, 50},
+                        Position = {"50%", "50%"},
+                        TextColor = "#ffffff",
+                        TextSize  = 24,
+                    }),
+                    UI.Button("Play", {
+                        Size      = {200, 50},
+                        Position  = {"50%", "60%"},
+                        OnClick   = function()
+                            print("Play clicked!")
+                        end,
+                    }),
+                }
+            })
+        end
+
+        local root = UI.createRoot("MyApp")
+        root:render(UI.createElement(App, {}))
+
+    API surface mirrors the Python v1 framework:
+        UI.createElement(type, props, children?)
+        UI.createRoot(name) → root
+        root:render(element)
+        root:bind(component, props?)
+        root:unmount()
+        UI.useState(initial)  → State
+        UI.state(initial)     → callable State
+        UI.computed(fn)       → derived callable State
+        UI.store(table)       → table of callable States
+        UI.responsive(map)    → value for phone/tablet/desktop
+        UI.StyleSheet(table)  → CSS-like class definitions
+        UI.device()           → current device info
+        UI.breakpoint()       → "phone" | "tablet" | "desktop"
+        UI.isPhone/tablet/desktop()
+        UI.context(default)   → context object
+        UI.useContext(ctx)    → current context value
+        UI.provide(ctx, value, children) → context provider element
+        UI.cleanup(fn)        → run before next render/unmount
+        state:set(value)
+        state()               → get value
+        state(value)          → set value
+        state:subscribe(fn)   → unsub fn
+
+    Built-in components (all return Elements):
+        UI.Screen(props)
+        UI.Frame(props)
+        UI.VStack(props)
+        UI.HStack(props)
+        UI.Column(props)
+        UI.Row(props)
+        UI.Center(props)
+        UI.Card(props)
+        UI.CenterCard(props)
+        UI.SafeArea(props)
+        UI.Scale(value?)
+        UI.AspectRatio(ratio?)
+        UI.SizeConstraint(props)
+        UI.Title(text, props?)
+        UI.MutedText(text, props?)
+        UI.Provider(ctx, value, props)
+        UI.TextLabel(text, props?)
+        UI.Button(text, props?)
+        UI.PrimaryButton(text, props?)
+        UI.SecondaryButton(text, props?)
+        UI.ImageLabel(imageId, props?)
+        UI.ImageButton(imageId, props?)
+        UI.TextBox(placeholder, props?)
+        UI.ScrollingFrame(props)
+        UI.ProgressBar(value, props?)
+        UI.ListLayout(props?)
+        UI.Padding(props)
+        UI.Corner(radius?)
+        UI.Stroke(props?)
+]]
+
+local Element    = require(script.Runtime.Element)
+local Renderer   = require(script.Runtime.Renderer)
+local State      = require(script.Runtime.State)
+local Context    = require(script.Runtime.Context)
+local Lifecycle  = require(script.Runtime.Lifecycle)
+local Responsive = require(script.Runtime.Responsive)
+local Components = require(script.Components)
+
+-- ─── Core ────────────────────────────────────────────────────────────────────
+
+local MellowUI = {}
+
+-- createElement(type, props, children?) — main factory
+MellowUI.createElement = Element.create
+
+-- createRoot(containerName) → Root
+MellowUI.createRoot = Renderer.createRoot
+
+function MellowUI.pick(...)
+    local picked = {}
+    for i = 1, select("#", ...) do
+        local name = select(i, ...)
+        picked[i] = MellowUI[name]
+    end
+    return table.unpack(picked)
+end
+
+function MellowUI.use(callback)
+    return callback(MellowUI)
+end
+
+function MellowUI.App(name: any, component: any?, props: { [string]: any }?, parentOverride: Instance?)
+    if type(name) == "function" then
+        parentOverride = props
+        props = component
+        component = name
+        name = "MellowApp"
+    end
+    local root = Renderer.createRoot(name or "MellowApp")
+    root:bind(component, props, parentOverride)
+    return root
+end
+
+-- useState(initial) → State
+MellowUI.useState = State.use
+MellowUI.state = State.use
+MellowUI.store = State.store
+MellowUI.computed = State.computed
+MellowUI.responsive = Components.responsive
+MellowUI.device = Components.device
+MellowUI.breakpoint = Components.breakpoint
+MellowUI.isPhone = Components.isPhone
+MellowUI.isTablet = Components.isTablet
+MellowUI.isDesktop = Components.isDesktop
+
+MellowUI.context = Context.create
+MellowUI.useContext = Components.useContext
+MellowUI.Provider = Components.Provider
+MellowUI.provide = Components.provide
+MellowUI.cleanup = Lifecycle.cleanup
+
+-- isElement(value) → boolean
+MellowUI.isElement = Element.isElement
+
+-- Theme helpers
+MellowUI.Theme = Components.Theme
+MellowUI.StyleSheet = Components.StyleSheet
+MellowUI.color = Components.color
+MellowUI.styles = Components.styles
+
+-- ─── Built-in components ─────────────────────────────────────────────────────
+
+MellowUI.Screen        = Components.Screen
+MellowUI.Frame         = Components.Frame
+MellowUI.VStack        = Components.VStack
+MellowUI.HStack        = Components.HStack
+MellowUI.Column        = Components.Column
+MellowUI.Row           = Components.Row
+MellowUI.Center        = Components.Center
+MellowUI.Card          = Components.Card
+MellowUI.CenterCard    = Components.CenterCard
+MellowUI.SafeArea      = Components.SafeArea
+MellowUI.Scale         = Components.Scale
+MellowUI.AspectRatio   = Components.AspectRatio
+MellowUI.SizeConstraint= Components.SizeConstraint
+MellowUI.Title         = Components.Title
+MellowUI.MutedText     = Components.MutedText
+MellowUI.TextLabel     = Components.TextLabel
+MellowUI.Button        = Components.Button
+MellowUI.PrimaryButton = Components.PrimaryButton
+MellowUI.SecondaryButton= Components.SecondaryButton
+MellowUI.ImageLabel    = Components.ImageLabel
+MellowUI.ImageButton   = Components.ImageButton
+MellowUI.TextBox       = Components.TextBox
+MellowUI.ScrollingFrame= Components.ScrollingFrame
+MellowUI.ProgressBar   = Components.ProgressBar
+MellowUI.ListLayout    = Components.ListLayout
+MellowUI.Padding       = Components.Padding
+MellowUI.Corner        = Components.Corner
+MellowUI.Stroke        = Components.Stroke
+
+return MellowUI
