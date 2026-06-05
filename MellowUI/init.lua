@@ -41,6 +41,8 @@
         UI.state(initial)     → callable State
         UI.computed(fn)       → derived callable State
         UI.store(table)       → table of callable States
+        UI.batch(fn)          → batch many state writes into one notify pass
+        UI.memo(Component)    → skip component render when props are unchanged
         UI.responsive(map)    → value for phone/tablet/desktop
         UI.inputMode()        → "mouse" | "keyboard" | "touch" | "gamepad"
         UI.StyleSheet(table)  → CSS-like class definitions
@@ -48,6 +50,7 @@
         UI.animation(spec)    → animation state table
         UI.action(remote, ...boundArgs) → RemoteEvent/RemoteFunction callback
         UI.Debug(true/false)  → enable dev warnings
+        UI.Profile(true/false) → render timing + node counters
         UI.device()           → current device info
         UI.breakpoint()       → "phone" | "tablet" | "desktop"
         UI.isPhone/tablet/desktop()
@@ -89,6 +92,7 @@
         UI.TextBox(placeholder, props?)
         UI.ScrollingFrame(props)
         UI.AutoScroll(props)
+        UI.VirtualList(props)
         UI.ProgressBar(value, props?)
         UI.ListLayout(props?)
         UI.Padding(props)
@@ -107,7 +111,7 @@ local Components = require(script.Components)
 -- ─── Core ────────────────────────────────────────────────────────────────────
 
 local MellowUI = {}
-MellowUI.Version = "1.1"
+MellowUI.Version = "1.2"
 
 -- createElement(type, props, children?) — main factory
 MellowUI.createElement = Element.create
@@ -145,6 +149,9 @@ MellowUI.useState = State.use
 MellowUI.state = State.use
 MellowUI.store = State.store
 MellowUI.computed = State.computed
+MellowUI.batch = Components.batch
+MellowUI.memo = Components.memo
+MellowUI.binding = Components.binding
 MellowUI.responsive = Components.responsive
 MellowUI.device = Components.device
 MellowUI.inputMode = Components.inputMode
@@ -173,6 +180,7 @@ MellowUI.tween = Components.tween
 MellowUI.animation = Components.animation
 MellowUI.action = Components.action
 MellowUI.Debug = Components.Debug
+MellowUI.Profile = Components.Profile
 MellowUI.color = Components.color
 MellowUI.styles = Components.styles
 
@@ -205,6 +213,7 @@ MellowUI.ImageButton   = Components.ImageButton
 MellowUI.TextBox       = Components.TextBox
 MellowUI.ScrollingFrame= Components.ScrollingFrame
 MellowUI.AutoScroll    = Components.AutoScroll
+MellowUI.VirtualList   = Components.VirtualList
 MellowUI.ProgressBar   = Components.ProgressBar
 MellowUI.ListLayout    = Components.ListLayout
 MellowUI.Padding       = Components.Padding

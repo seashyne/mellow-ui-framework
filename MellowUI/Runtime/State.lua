@@ -27,6 +27,37 @@ end
 
 local globalListeners = {}
 local currentCollector = nil
+local batchDepth = 0
+local pendingStates = {}
+local pendingOrder = {}
+
+local function queueState(state)
+    if not pendingStates[state] then
+        pendingStates[state] = true
+        table.insert(pendingOrder, state)
+    end
+end
+
+local function notifyState(state)
+    local newValue = state.value
+    local snapshot = table.clone(state._listeners)
+    for _, listener in ipairs(snapshot) do
+        listener(newValue)
+    end
+    for _, listener in ipairs(table.clone(globalListeners)) do
+        listener(state, newValue)
+    end
+end
+
+local function flushBatch()
+    local order = pendingOrder
+    pendingStates = {}
+    pendingOrder = {}
+
+    for _, state in ipairs(order) do
+        notifyState(state)
+    end
+end
 
 export type StateInstance = {
     value      : any,
@@ -47,15 +78,13 @@ function State:set(newValue: any): any
         return newValue
     end
     self.value = newValue
-    -- Notify all subscribers with a shallow copy of the list
-    -- so unsubscribing inside a listener is safe
-    local snapshot = table.clone(self._listeners)
-    for _, listener in ipairs(snapshot) do
-        listener(newValue)
+
+    if batchDepth > 0 then
+        queueState(self)
+        return newValue
     end
-    for _, listener in ipairs(table.clone(globalListeners)) do
-        listener(self, newValue)
-    end
+
+    notifyState(self)
     return newValue
 end
 
@@ -77,6 +106,28 @@ end
 -- Convenience alias: State.use(initial) mirrors Python useState(initial)
 function State.use(initial: any): StateInstance
     return State.new(initial)
+end
+
+function State.isState(value: any): boolean
+    return type(value) == "table"
+        and getmetatable(value) == State
+        and type(value.subscribe) == "function"
+end
+
+function State.batch(callback: () -> any): any
+    batchDepth += 1
+    local ok, result = pcall(callback)
+    batchDepth -= 1
+
+    if batchDepth == 0 then
+        flushBatch()
+    end
+
+    if not ok then
+        error(result, 2)
+    end
+
+    return result
 end
 
 function State._trackRead(state: StateInstance)

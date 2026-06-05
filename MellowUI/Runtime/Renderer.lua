@@ -114,6 +114,89 @@ local function toEnum(enumType: any, value: any, fallback: any)
     return value or fallback
 end
 
+local currentStats = nil
+
+local function bumpStat(name)
+    if currentStats then
+        currentStats[name] = (currentStats[name] or 0) + 1
+    end
+end
+
+local function shallowEqual(a, b)
+    if a == b then return true end
+    if type(a) ~= "table" or type(b) ~= "table" then return false end
+
+    for key, value in pairs(a) do
+        if b[key] ~= value then
+            return false
+        end
+    end
+    for key in pairs(b) do
+        if a[key] == nil then
+            return false
+        end
+    end
+    return true
+end
+
+local function cloneProps(props)
+    local cloned = {}
+    for key, value in pairs(props or {}) do
+        cloned[key] = value
+    end
+    return cloned
+end
+
+local function propsWithChildren(element)
+    local componentProps = cloneProps(element.props)
+    if #element.children > 0 then
+        componentProps.Children = element.children
+    end
+    return componentProps
+end
+
+local function isMemoType(elementType)
+    return type(elementType) == "table" and elementType.__mellowMemo == true
+end
+
+local function trackReads(reads)
+    for _, state in ipairs(reads or {}) do
+        State._trackRead(state)
+    end
+end
+
+local function snapshotReads(reads)
+    local values = {}
+    for _, state in ipairs(reads or {}) do
+        values[state] = state.value
+    end
+    return values
+end
+
+local function readsUnchanged(reads, values)
+    for _, state in ipairs(reads or {}) do
+        if not values or values[state] ~= state.value then
+            return false
+        end
+    end
+    return true
+end
+
+local function valueOf(value)
+    if State.isState(value) then
+        return value.value
+    end
+    return value
+end
+
+local function resolveProps(props)
+    local resolved = {}
+    for key, value in pairs(props or {}) do
+        resolved[key] = valueOf(value)
+    end
+    return resolved
+end
+
 -- ─────────────────────────────────────────────────────────────────────────────
 -- Property applicators — map MellowUI prop names → Roblox properties
 -- ─────────────────────────────────────────────────────────────────────────────
@@ -177,6 +260,32 @@ local function disconnectAll(connections)
     end
 end
 
+local applyInstanceProps
+
+local function bindStateProps(instance: Instance, elType: string, props, node)
+    disconnectAll(node.boundPropUnsubs)
+    node.boundPropUnsubs = {}
+
+    for key, value in pairs(props or {}) do
+        if State.isState(value) then
+            local unsub = value:subscribe(function()
+                if node.instance then
+                    bumpStat("propUpdates")
+                    applyInstanceProps(node.instance, elType, resolveProps(props))
+                end
+            end)
+            table.insert(node.boundPropUnsubs, {
+                Connected = true,
+                Disconnect = function(self)
+                    if not self.Connected then return end
+                    self.Connected = false
+                    unsub()
+                end,
+            })
+        end
+    end
+end
+
 local function connectEvents(instance: Instance, props, connections)
     if props.OnClick and (instance:IsA("TextButton") or instance:IsA("ImageButton")) then
         table.insert(connections, instance.MouseButton1Click:Connect(props.OnClick))
@@ -184,6 +293,11 @@ local function connectEvents(instance: Instance, props, connections)
     if props.OnChanged and instance:IsA("TextBox") then
         table.insert(connections, instance:GetPropertyChangedSignal("Text"):Connect(function()
             props.OnChanged(instance.Text)
+        end))
+    end
+    if props.OnScroll and instance:IsA("ScrollingFrame") then
+        table.insert(connections, instance:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
+            props.OnScroll(instance.CanvasPosition)
         end))
     end
 
@@ -327,6 +441,7 @@ function Creators.ScrollingFrame(props)
         and props.BackgroundTransparency or 1
     if props.ScrollBarThickness ~= nil then sf.ScrollBarThickness = props.ScrollBarThickness end
     if props.CanvasSize then sf.CanvasSize = toUDim2(props.CanvasSize) end
+    if props.CanvasPosition then sf.CanvasPosition = toVector2(props.CanvasPosition) end
     if props.AutomaticCanvasSize then sf.AutomaticCanvasSize = toEnum(Enum.AutomaticSize, props.AutomaticCanvasSize, Enum.AutomaticSize.None) end
     if props.ScrollingDirection then sf.ScrollingDirection = toEnum(Enum.ScrollingDirection, props.ScrollingDirection, Enum.ScrollingDirection.Y) end
     if props.ElasticBehavior then sf.ElasticBehavior = toEnum(Enum.ElasticBehavior, props.ElasticBehavior, Enum.ElasticBehavior.WhenScrollable) end
@@ -487,19 +602,42 @@ end
 -- Forward declaration needed for recursion
 local renderToInstance
 
-local function resolveElement(element)
+local function resolveElement(element, node)
     if element == nil then return nil end
+
+    if isMemoType(element.type) then
+        local memoType = element.type
+        local componentProps = propsWithChildren(element)
+        local compare = memoType.Compare or shallowEqual
+
+        if node and node._memoProps and compare(node._memoProps, componentProps)
+            and readsUnchanged(node._memoReads, node._memoReadValues) then
+            node._memoSkipped = true
+            trackReads(node._memoReads)
+            bumpStat("memoSkipped")
+            return node.element
+        end
+
+        local rendered, reads = State.trackReads(function()
+            return memoType.Component(componentProps)
+        end)
+        trackReads(reads)
+
+        if node then
+            node._memoProps = cloneProps(componentProps)
+            node._memoReads = reads
+            node._memoReadValues = snapshotReads(reads)
+            node._memoSkipped = false
+        end
+
+        return resolveElement(rendered, nil)
+    end
+
     -- Function component: call it to get a concrete element
     if type(element.type) == "function" then
-        local componentProps = {}
-        for k, v in pairs(element.props) do
-            componentProps[k] = v
-        end
-        if #element.children > 0 then
-            componentProps.Children = element.children
-        end
+        local componentProps = propsWithChildren(element)
         local rendered = element.type(componentProps)
-        return resolveElement(rendered)
+        return resolveElement(rendered, nil)
     end
     return element
 end
@@ -508,7 +646,7 @@ renderToInstance = function(element: any, parent: Instance?): Instance?
     if element == nil then return nil end
 
     -- Resolve function components recursively
-    local resolved = resolveElement(element)
+    local resolved = resolveElement(element, nil)
     if not resolved then return nil end
     local elType   = resolved.type
     local props    = resolved.props
@@ -521,9 +659,9 @@ renderToInstance = function(element: any, parent: Instance?): Instance?
         return nil
     end
 
-    local instance = creator(props)
+    local instance = creator(resolveProps(props))
     if not instance then return nil end
-    connectEvents(instance, props, {})
+    connectEvents(instance, resolveProps(props), {})
 
     -- Recursively mount children
     for _, child in ipairs(children) do
@@ -554,7 +692,7 @@ local function applyScreenProps(instance: ScreenGui, props)
     if props.DisplayOrder ~= nil then instance.DisplayOrder = props.DisplayOrder end
 end
 
-local function applyInstanceProps(instance: Instance, elType: string, props)
+applyInstanceProps = function(instance: Instance, elType: string, props)
     if elType == "Screen" then
         applyScreenProps(instance, props)
     elseif elType == "Frame" or elType == "Button" or elType == "TextLabel"
@@ -572,6 +710,7 @@ local function applyInstanceProps(instance: Instance, elType: string, props)
         if elType == "ScrollingFrame" then
             if props.ScrollBarThickness ~= nil then instance.ScrollBarThickness = props.ScrollBarThickness end
             if props.CanvasSize then instance.CanvasSize = toUDim2(props.CanvasSize) end
+            if props.CanvasPosition then instance.CanvasPosition = toVector2(props.CanvasPosition) end
             if props.AutomaticCanvasSize then instance.AutomaticCanvasSize = toEnum(Enum.AutomaticSize, props.AutomaticCanvasSize, Enum.AutomaticSize.None) end
             if props.ScrollingDirection then instance.ScrollingDirection = toEnum(Enum.ScrollingDirection, props.ScrollingDirection, Enum.ScrollingDirection.Y) end
             if props.ElasticBehavior then instance.ElasticBehavior = toEnum(Enum.ElasticBehavior, props.ElasticBehavior, Enum.ElasticBehavior.WhenScrollable) end
@@ -673,25 +812,32 @@ end
 destroyNode = function(node)
     if not node then return end
     disconnectAll(node.connections)
+    disconnectAll(node.boundPropUnsubs)
     for _, childNode in ipairs(node.childrenNodes or {}) do
         destroyNode(childNode)
     end
     if node.instance then
+        bumpStat("destroyed")
         node.instance:Destroy()
     end
 end
 
 mountNode = function(element, parent)
     if element == nil then return nil end
-    local resolved = resolveElement(element)
-    if not resolved then return nil end
 
     local node = {
-        element = resolved,
+        element = nil,
         instance = nil,
         childrenNodes = {},
         connections = {},
+        boundPropUnsubs = {},
+        _memoSkipped = false,
     }
+
+    node._memoSkipped = false
+    local resolved = resolveElement(element, node)
+    if not resolved then return nil end
+    node.element = resolved
 
     if resolved.type == "Provider" then
         renderInProvider(resolved, function()
@@ -706,14 +852,17 @@ mountNode = function(element, parent)
         return node
     end
 
-    local instance = creator(resolved.props)
+    local props = resolveProps(resolved.props)
+    local instance = creator(props)
     node.instance = instance
-    connectEvents(instance, resolved.props, node.connections)
+    bumpStat("mounted")
+    bindStateProps(instance, resolved.type, resolved.props, node)
+    connectEvents(instance, props, node.connections)
     node.childrenNodes = patchChildren(instance, {}, resolved.children)
     if parent then
         instance.Parent = parent
     end
-    local enter = Animation.get(resolved.props.Animate or resolved.props.animate, "Enter")
+    local enter = Animation.get(props.Animate or props.animate, "Enter")
     if enter then
         Animation.play(instance, enter)
     end
@@ -725,10 +874,14 @@ patchNode = function(node, element, parent)
         return mountNode(element, parent)
     end
 
-    local resolved = resolveElement(element)
+    local resolved = resolveElement(element, node)
     if not resolved then
         destroyNode(node)
         return nil
+    end
+
+    if node._memoSkipped then
+        return node
     end
 
     if not sameElement(node.element, resolved) then
@@ -746,15 +899,18 @@ patchNode = function(node, element, parent)
     end
 
     if node.instance then
-        applyInstanceProps(node.instance, resolved.type, resolved.props)
+        local props = resolveProps(resolved.props)
+        bumpStat("patched")
+        applyInstanceProps(node.instance, resolved.type, props)
         disconnectAll(node.connections)
         node.connections = {}
-        connectEvents(node.instance, resolved.props, node.connections)
+        bindStateProps(node.instance, resolved.type, resolved.props, node)
+        connectEvents(node.instance, props, node.connections)
         node.childrenNodes = patchChildren(node.instance, node.childrenNodes, resolved.children)
         if parent then
             node.instance.Parent = parent
         end
-        local update = Animation.get(resolved.props.Animate or resolved.props.animate, "Update")
+        local update = Animation.get(props.Animate or props.animate, "Update")
         if update then
             Animation.play(node.instance, update)
         end
@@ -820,6 +976,17 @@ end
     Returns the newly created top-level Instance.
 ]]
 function Root:render(element: any, parentOverride: Instance?): Instance?
+    local previousStats = currentStats
+    local stats = {
+        mounted = 0,
+        patched = 0,
+        destroyed = 0,
+        memoSkipped = 0,
+        propUpdates = 0,
+        start = os.clock(),
+    }
+    currentStats = stats
+
     -- Resolve destination
     local destination: Instance
     if parentOverride then
@@ -845,6 +1012,7 @@ function Root:render(element: any, parentOverride: Instance?): Instance?
     Lifecycle.finish()
 
     if not ok then
+        currentStats = previousStats
         error(nodeOrError, 2)
     end
 
@@ -852,6 +1020,9 @@ function Root:render(element: any, parentOverride: Instance?): Instance?
     self._effectCleanups = self._pendingCleanups
     self._pendingCleanups = {}
     self._mountedGui = self._rootNode and self._rootNode.instance or nil
+    stats.elapsed = os.clock() - stats.start
+    currentStats = previousStats
+    Debug.render(stats)
     return self._mountedGui
 end
 

@@ -3,7 +3,22 @@
 React-like declarative UI framework สำหรับ Roblox Studio
 แปลงมาจาก Python v1 prototype ให้ทำงานกับ Roblox GUI จริง
 
-Current version: **v1.1**
+Current version: **v1.2**
+
+---
+
+## Release Notes
+
+### v1.2
+- เพิ่ม `memo(...)` สำหรับ cache component render เมื่อ props ไม่เปลี่ยน
+- เพิ่ม `batch(...)` เพื่อรวม state updates หลายครั้งให้ notify รอบเดียว
+- เพิ่ม fine-grained state prop binding ช่วย patch GUI props จาก state โดยไม่ต้อง rebuild ทั้ง tree
+- เพิ่ม `VirtualList` สำหรับ list ยาวและ render เฉพาะช่วงที่เห็น
+- เพิ่ม render profiler ผ่าน `Profile(true/false)` สำหรับ timing และ node counters
+
+### v1.1
+- เพิ่ม animation/tween helpers, remote action binding, input mode tracking และ debug warnings
+- เพิ่ม responsive style helpers, overflow/auto-scroll/text-fit และ public API สำหรับงาน GUI ที่ซับซ้อนขึ้น
 
 ---
 
@@ -379,6 +394,82 @@ local function Panel()
 end
 ```
 
+### Performance Toolkit
+
+ใช้ `memo(Component)` กัน component ย่อย render ซ้ำเมื่อ props เท่าเดิม:
+
+```lua
+local memo, TextLabel = Mellow.pick("memo", "TextLabel")
+
+local PlayerName = memo(function(props)
+    return TextLabel(props.name, {
+        Size = {"100%", 28},
+    })
+end)
+```
+
+ใช้ `batch(...)` เมื่อเปลี่ยนหลาย state พร้อมกัน เพื่อ notify subscribers รอบเดียว:
+
+```lua
+local batch = Mellow.pick("batch")
+
+batch(function()
+    coins(coins() - 50)
+    xp(xp() + 0.08)
+    selectedTab("Inventory")
+end)
+```
+
+ส่ง state object เป็น prop ได้โดยตรงเพื่อให้ Mellow update property นั้นกับ Instance จริง ไม่ต้อง render component ใหม่:
+
+```lua
+local title = Mellow.state("Shop")
+
+Mellow.TextLabel(title, {
+    Size = {"100%", 32},
+})
+
+title("Inventory") -- update Text property directly
+```
+
+ใช้ `VirtualList` สำหรับ inventory/shop ที่มี item จำนวนมาก โดย render เฉพาะช่วงที่เห็น:
+
+```lua
+local VirtualList, state, MutedText = Mellow.pick("VirtualList", "state", "MutedText")
+
+local scroll = state(0)
+local items = { "Potion", "Charm", "Rune" }
+
+VirtualList({
+    Size = {"100%", 260},
+    Items = items,
+    ItemHeight = 36,
+    Gap = 6,
+    Overscan = 3,
+    Scroll = scroll,
+    RenderItem = function(item, index)
+        return MutedText(tostring(index) .. ". " .. item, {
+            Key = index,
+            Size = {"100%", 36},
+        })
+    end,
+})
+```
+
+เปิด profiler เพื่อดูเวลา render และจำนวน node ที่ mount/patch/destroy:
+
+```lua
+local Profile = Mellow.pick("Profile")
+
+Profile(true)
+```
+
+ตัวอย่าง output:
+
+```text
+[MellowUI] render 1.24ms | mounted=4 patched=18 destroyed=0 memoSkipped=6 propUpdates=0
+```
+
 ### Full API Style
 
 ```lua
@@ -577,6 +668,7 @@ rerender()  -- first render
 | `UI.TextBox(placeholder, props?)` | TextBox | ใช้ `OnChanged` property |
 | `UI.ScrollingFrame(props)` | ScrollingFrame | ใช้ `CanvasSize` |
 | `UI.AutoScroll(props)` | ScrollingFrame | ตั้ง `AutomaticCanvasSize` ให้เอง |
+| `UI.VirtualList(props)` | ScrollingFrame compound | Render เฉพาะ item ที่เห็น |
 | `UI.ProgressBar(value, props?)` | Frame compound | `value` = 0–1 |
 | `UI.ListLayout(props?)` | UIListLayout | |
 | `UI.Padding(props)` | UIPadding | ใช้ `All`, `Top`, `Bottom`, `Left`, `Right` |
@@ -616,6 +708,20 @@ Remote binding แบบสั้น:
 
 ```lua
 UI.PrimaryButton("Buy", UI.action("BuyItem", itemId, price))
+```
+
+### Performance APIs
+
+```lua
+UI.memo(Component, compare?)
+UI.batch(function() ... end)
+UI.Profile(true)
+UI.VirtualList({
+    Items = items,
+    ItemHeight = 40,
+    Scroll = scrollState,
+    RenderItem = function(item, index) ... end,
+})
 ```
 
 ### Children
@@ -688,7 +794,7 @@ UI.Button("Buy", UI.styles.PrimaryButton({
 
 ## Roadmap
 
-### v1.1 (ปัจจุบัน)
+### v1.2 (ปัจจุบัน)
 - Virtual element core (Luau)
 - Function components
 - Roblox GUI renderer จริง
@@ -703,6 +809,11 @@ UI.Button("Buy", UI.styles.PrimaryButton({
 - Remote action binding
 - Input mode support
 - Dev warnings / Debug mode
+- memo/component cache
+- batched state updates
+- fine-grained state prop binding
+- VirtualList
+- render profiler timing
 
 ### ถัดไป
 - Rojo template สำหรับ project structure

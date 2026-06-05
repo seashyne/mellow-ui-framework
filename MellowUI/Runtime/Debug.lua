@@ -1,6 +1,7 @@
 local Debug = {}
 
 local enabled = false
+local profiling = false
 local counts = {}
 
 function Debug.setEnabled(value)
@@ -10,6 +11,16 @@ end
 
 function Debug.isEnabled()
     return enabled
+end
+
+function Debug.profile(value)
+    profiling = value ~= false
+    enabled = enabled or profiling
+    return profiling
+end
+
+function Debug.isProfiling()
+    return profiling
 end
 
 function Debug.warn(message)
@@ -24,6 +35,19 @@ function Debug.count(name)
     if counts[name] == 30 or counts[name] % 100 == 0 then
         warn("[MellowUI] " .. name .. " called " .. tostring(counts[name]) .. " times")
     end
+end
+
+function Debug.render(stats)
+    if not profiling then return end
+    warn(string.format(
+        "[MellowUI] render %.2fms | mounted=%d patched=%d destroyed=%d memoSkipped=%d propUpdates=%d",
+        (stats.elapsed or 0) * 1000,
+        stats.mounted or 0,
+        stats.patched or 0,
+        stats.destroyed or 0,
+        stats.memoSkipped or 0,
+        stats.propUpdates or 0
+    ))
 end
 
 return Debug

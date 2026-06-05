@@ -7,6 +7,7 @@
 ]]
 
 local Element = require(script.Parent.Parent.Runtime.Element)
+local State = require(script.Parent.Parent.Runtime.State)
 local Context = require(script.Parent.Parent.Runtime.Context)
 local Responsive = require(script.Parent.Parent.Runtime.Responsive)
 local Actions = require(script.Parent.Parent.Runtime.Actions)
@@ -313,12 +314,32 @@ function Components.animation(spec)
     return spec or {}
 end
 
+function Components.memo(component, compare)
+    return {
+        __mellowMemo = true,
+        Component = component,
+        Compare = compare,
+    }
+end
+
+function Components.batch(callback)
+    return State.batch(callback)
+end
+
+function Components.binding(state)
+    return state
+end
+
 function Components.action(remote, ...)
     return Actions.action(remote, ...)
 end
 
 function Components.Debug(value)
     return Debug.setEnabled(value)
+end
+
+function Components.Profile(value)
+    return Debug.profile(value)
 end
 
 function Components.Provider(ctx, value, props)
@@ -679,6 +700,73 @@ function Components.AutoScroll(props)
     merged.ScrollingDirection = merged.ScrollingDirection or "Y"
     merged.ScrollBarThickness = merged.ScrollBarThickness ~= nil and merged.ScrollBarThickness or 6
     return create("ScrollingFrame", merged)
+end
+
+function Components.VirtualList(props)
+    local merged = normalizeProps(props)
+    local items = merged.Items or {}
+    local renderItem = merged.RenderItem
+    local itemHeight = merged.ItemHeight or 40
+    local gap = merged.Gap or 0
+    local overscan = merged.Overscan or 2
+    local height = merged.Height
+    local scrollState = merged.Scroll
+    local scrollOffset = State.isState(scrollState) and scrollState() or (merged.ScrollOffset or 0)
+    local viewportHeight = height or (type(merged.Size) == "table" and tonumber(merged.Size[2])) or 240
+    local stride = itemHeight + gap
+    local total = #items
+    local visibleCount = math.max(1, math.ceil(viewportHeight / math.max(1, stride)) + overscan * 2)
+    local firstIndex = math.max(1, math.floor(scrollOffset / math.max(1, stride)) + 1 - overscan)
+    local lastIndex = math.min(total, firstIndex + visibleCount - 1)
+    local children = {}
+
+    if merged.Size == nil then
+        merged.Size = {"100%", viewportHeight}
+    end
+
+    if State.isState(scrollState) then
+        merged.OnScroll = function(canvasPosition)
+            scrollState(canvasPosition.Y)
+        end
+    end
+
+    table.insert(children, Components.Frame({
+        Name = "VirtualTopSpacer",
+        Size = {"100%", math.max(0, (firstIndex - 1) * stride)},
+    }))
+
+    for index = firstIndex, lastIndex do
+        if renderItem then
+            local child = renderItem(items[index], index)
+            if child then
+                table.insert(children, child)
+            end
+        end
+    end
+
+    table.insert(children, Components.Frame({
+        Name = "VirtualBottomSpacer",
+        Size = {"100%", math.max(0, (total - lastIndex) * stride)},
+    }))
+
+    merged.Items = nil
+    merged.RenderItem = nil
+    merged.ItemHeight = nil
+    merged.Height = nil
+    merged.Scroll = nil
+    merged.ScrollOffset = nil
+    merged.Overscan = nil
+    merged.Gap = nil
+    merged.Children = {
+        Components.Column({
+            Size = {"100%", 0},
+            AutomaticSize = "Y",
+            Gap = gap,
+            Children = children,
+        }),
+    }
+
+    return Components.AutoScroll(merged)
 end
 
 -- ProgressBar(value, props?)

@@ -11,7 +11,7 @@ local Mellow = require(ReplicatedStorage.MellowUI)
 
 local App, Screen, SafeArea, CenterCard, Column, Row, Title, TextFit, MutedText,
     PrimaryButton, SecondaryButton, ProgressBar, store, computed, context,
-    useContext, provide, cleanup, responsive, inputMode, AutoScroll, StyleSheet, color, Theme, Debug =
+    useContext, provide, cleanup, responsive, inputMode, VirtualList, StyleSheet, color, Theme, Debug, Profile, batch, state =
     Mellow.pick(
         "App",
         "Screen",
@@ -33,14 +33,18 @@ local App, Screen, SafeArea, CenterCard, Column, Row, Title, TextFit, MutedText,
         "cleanup",
         "responsive",
         "inputMode",
-        "AutoScroll",
+        "VirtualList",
         "StyleSheet",
         "color",
         "Theme",
-        "Debug"
+        "Debug",
+        "Profile",
+        "batch",
+        "state"
     )
 
 Debug(true)
+Profile(true)
 
 Theme({
     Primary = "#8050ff",
@@ -83,6 +87,13 @@ local gameState = store({
     xp = 0.35,
     selectedTab = "Shop",
 })
+
+local inventoryScroll = state(0)
+local inventoryItems = {
+    "Potion", "Charm", "Rune", "Lantern", "Witch Thread", "Moon Dust",
+    "Silver Pin", "Arc Crystal", "Old Key", "Match Token", "Focus Tea",
+    "Empty Slot", "Empty Slot", "Empty Slot", "Empty Slot",
+}
 
 local PlayerContext = context({
     name = "Arc Witch",
@@ -151,33 +162,30 @@ local function Body()
             MutedText("Buy training supplies for your next match."),
             PrimaryButton("Buy Potion - 50", function()
                 if gameState.coins() >= 50 then
-                    gameState.coins(gameState.coins() - 50)
-                    gameState.xp(math.clamp(gameState.xp() + 0.08, 0, 1))
+                    batch(function()
+                        gameState.coins(gameState.coins() - 50)
+                        gameState.xp(math.clamp(gameState.xp() + 0.08, 0, 1))
+                    end)
                 end
             end),
         })
     end
 
     if tab == "Inventory" then
-        return AutoScroll({
+        return VirtualList({
             Size = {"100%", 96},
+            Items = inventoryItems,
+            ItemHeight = 26,
+            Gap = 6,
+            Overscan = 2,
+            Scroll = inventoryScroll,
             ScrollBarImageColor = color("Primary"),
-
-            Column({
-                Size = {"100%", 0},
-                AutomaticSize = "Y",
-                Gap = 8,
-
-                MutedText("Input: " .. inputMode()),
-                MutedText("Inventory list can grow without escaping the panel."),
-                SecondaryButton("Sort Items", function()
-                    print("[Mellow] Sort inventory")
-                end),
-                MutedText("Slot 01 - Potion"),
-                MutedText("Slot 02 - Charm"),
-                MutedText("Slot 03 - Empty"),
-                MutedText("Slot 04 - Empty"),
-            }),
+            RenderItem = function(item, index)
+                return MutedText(tostring(index) .. ". " .. item .. "  |  " .. inputMode(), {
+                    Key = index,
+                    Size = {"100%", 26},
+                })
+            end,
         })
     end
 
