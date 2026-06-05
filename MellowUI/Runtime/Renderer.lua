@@ -27,6 +27,8 @@ local Element   = require(script.Parent.Element)
 local State     = require(script.Parent.State)
 local Context   = require(script.Parent.Context)
 local Lifecycle = require(script.Parent.Lifecycle)
+local Animation = require(script.Parent.Animation)
+local Debug     = require(script.Parent.Debug)
 local Players   = game:GetService("Players")
 
 -- ─────────────────────────────────────────────────────────────────────────────
@@ -164,6 +166,7 @@ local function applyTextProps(instance: TextLabel | TextButton | TextBox, props)
     if props.TextWrapped     ~= nil then instance.TextWrapped = props.TextWrapped      end
     if props.TextScaled      ~= nil then instance.TextScaled  = props.TextScaled       end
     if props.RichText        ~= nil then instance.RichText    = props.RichText         end
+    if props.TextTruncate    then instance.TextTruncate = toEnum(Enum.TextTruncate, props.TextTruncate, Enum.TextTruncate.None) end
 end
 
 local function disconnectAll(connections)
@@ -182,6 +185,38 @@ local function connectEvents(instance: Instance, props, connections)
         table.insert(connections, instance:GetPropertyChangedSignal("Text"):Connect(function()
             props.OnChanged(instance.Text)
         end))
+    end
+
+    local animate = props.Animate or props.animate
+    if animate and instance:IsA("GuiObject") then
+        local hover = Animation.get(animate, "Hover")
+        local press = Animation.get(animate, "Press")
+        local rest = Animation.get(animate, "Rest")
+        local focus = Animation.get(animate, "Focus")
+        if hover then
+            table.insert(connections, instance.MouseEnter:Connect(function()
+                Animation.play(instance, hover)
+            end))
+            table.insert(connections, instance.MouseLeave:Connect(function()
+                Animation.play(instance, rest or Animation.get(animate, "Leave") or Animation.get(animate, "Idle") or {})
+            end))
+        end
+        if press and (instance:IsA("TextButton") or instance:IsA("ImageButton")) then
+            table.insert(connections, instance.MouseButton1Down:Connect(function()
+                Animation.play(instance, press)
+            end))
+            table.insert(connections, instance.MouseButton1Up:Connect(function()
+                Animation.play(instance, rest or hover or {})
+            end))
+        end
+        if focus and (instance:IsA("GuiButton") or instance:IsA("TextBox")) then
+            table.insert(connections, instance.SelectionGained:Connect(function()
+                Animation.play(instance, focus)
+            end))
+            table.insert(connections, instance.SelectionLost:Connect(function()
+                Animation.play(instance, rest or {})
+            end))
+        end
     end
 end
 
@@ -292,6 +327,9 @@ function Creators.ScrollingFrame(props)
         and props.BackgroundTransparency or 1
     if props.ScrollBarThickness ~= nil then sf.ScrollBarThickness = props.ScrollBarThickness end
     if props.CanvasSize then sf.CanvasSize = toUDim2(props.CanvasSize) end
+    if props.AutomaticCanvasSize then sf.AutomaticCanvasSize = toEnum(Enum.AutomaticSize, props.AutomaticCanvasSize, Enum.AutomaticSize.None) end
+    if props.ScrollingDirection then sf.ScrollingDirection = toEnum(Enum.ScrollingDirection, props.ScrollingDirection, Enum.ScrollingDirection.Y) end
+    if props.ElasticBehavior then sf.ElasticBehavior = toEnum(Enum.ElasticBehavior, props.ElasticBehavior, Enum.ElasticBehavior.WhenScrollable) end
     if props.ScrollBarImageColor then applyColor(sf, "ScrollBarImageColor3", props.ScrollBarImageColor) end
     return sf
 end
@@ -385,6 +423,14 @@ function Creators.SizeConstraint(props)
     return sc
 end
 
+-- "TextSizeConstraint" → UITextSizeConstraint
+function Creators.TextSizeConstraint(props)
+    local constraint = Instance.new("UITextSizeConstraint")
+    if props.MaxTextSize then constraint.MaxTextSize = props.MaxTextSize end
+    if props.MinTextSize then constraint.MinTextSize = props.MinTextSize end
+    return constraint
+end
+
 -- "Scale" → UIScale
 function Creators.Scale(props)
     local scale = Instance.new("UIScale")
@@ -471,7 +517,7 @@ renderToInstance = function(element: any, parent: Instance?): Instance?
     -- Look up the creator
     local creator = Creators[elType]
     if not creator then
-        warn("[MellowUI] Unknown element type: " .. tostring(elType) .. " — skipping")
+        Debug.warn("Unknown element type: " .. tostring(elType) .. " - skipping")
         return nil
     end
 
@@ -526,6 +572,9 @@ local function applyInstanceProps(instance: Instance, elType: string, props)
         if elType == "ScrollingFrame" then
             if props.ScrollBarThickness ~= nil then instance.ScrollBarThickness = props.ScrollBarThickness end
             if props.CanvasSize then instance.CanvasSize = toUDim2(props.CanvasSize) end
+            if props.AutomaticCanvasSize then instance.AutomaticCanvasSize = toEnum(Enum.AutomaticSize, props.AutomaticCanvasSize, Enum.AutomaticSize.None) end
+            if props.ScrollingDirection then instance.ScrollingDirection = toEnum(Enum.ScrollingDirection, props.ScrollingDirection, Enum.ScrollingDirection.Y) end
+            if props.ElasticBehavior then instance.ElasticBehavior = toEnum(Enum.ElasticBehavior, props.ElasticBehavior, Enum.ElasticBehavior.WhenScrollable) end
             if props.ScrollBarImageColor then applyColor(instance, "ScrollBarImageColor3", props.ScrollBarImageColor) end
         end
         if elType == "ProgressBar" then
@@ -564,6 +613,9 @@ local function applyInstanceProps(instance: Instance, elType: string, props)
     elseif elType == "SizeConstraint" then
         if props.MaxSize then instance.MaxSize = Vector2.new(props.MaxSize[1], props.MaxSize[2]) end
         if props.MinSize then instance.MinSize = Vector2.new(props.MinSize[1], props.MinSize[2]) end
+    elseif elType == "TextSizeConstraint" then
+        if props.MaxTextSize then instance.MaxTextSize = props.MaxTextSize end
+        if props.MinTextSize then instance.MinTextSize = props.MinTextSize end
     elseif elType == "Scale" then
         instance.Scale = tonumber(props.Scale) or 1
     end
@@ -650,7 +702,7 @@ mountNode = function(element, parent)
 
     local creator = Creators[resolved.type]
     if not creator then
-        warn("[MellowUI] Unknown element type: " .. tostring(resolved.type) .. " - skipping")
+        Debug.warn("Unknown element type: " .. tostring(resolved.type) .. " - skipping")
         return node
     end
 
@@ -660,6 +712,10 @@ mountNode = function(element, parent)
     node.childrenNodes = patchChildren(instance, {}, resolved.children)
     if parent then
         instance.Parent = parent
+    end
+    local enter = Animation.get(resolved.props.Animate or resolved.props.animate, "Enter")
+    if enter then
+        Animation.play(instance, enter)
     end
     return node
 end
@@ -697,6 +753,10 @@ patchNode = function(node, element, parent)
         node.childrenNodes = patchChildren(node.instance, node.childrenNodes, resolved.children)
         if parent then
             node.instance.Parent = parent
+        end
+        local update = Animation.get(resolved.props.Animate or resolved.props.animate, "Update")
+        if update then
+            Animation.play(node.instance, update)
         end
     end
 

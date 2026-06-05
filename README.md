@@ -3,6 +3,8 @@
 React-like declarative UI framework สำหรับ Roblox Studio
 แปลงมาจาก Python v1 prototype ให้ทำงานกับ Roblox GUI จริง
 
+Current version: **v1.1**
+
 ---
 
 ## โครงสร้างไฟล์
@@ -12,8 +14,12 @@ MellowUI/
 ├── init.lua                  ← public API (require ตรงนี้)
 ├── Runtime/
 │   ├── Element.lua           ← virtual element model (createElement)
-│   ├── State.lua             ← reactive state (useState)
-│   └── Renderer.lua          ← Roblox GUI renderer (สร้าง Instance จริง)
+│   ├── State.lua             ← reactive state/store/computed
+│   ├── Renderer.lua          ← Roblox GUI renderer + diff/patch
+│   ├── Animation.lua         ← TweenService helpers
+│   ├── Actions.lua           ← Remote action binding
+│   ├── Input.lua             ← mouse/keyboard/touch/gamepad mode
+│   └── Debug.lua             ← dev warnings
 └── Components/
     └── init.lua              ← built-in component helpers
 ```
@@ -200,6 +206,126 @@ CenterCard({
 ```
 
 รองรับ `class = styles.name`, `style = { ... }`, responsive map, และหน่วย `px`, `%`, `vw`, `vh`, `min()`, `max()`, `clamp()`, `calc()`
+
+### Animation / Tween
+
+ใช้ `tween(...)` กับ `Animate` เพื่อเล่น animation ตอนเข้า, hover, press หรือ update:
+
+```lua
+local tween, animation, PrimaryButton =
+    Mellow.pick("tween", "animation", "PrimaryButton")
+
+PrimaryButton("Play", {
+    Animate = animation({
+        Enter = tween({
+            BackgroundTransparency = 0,
+            Scale = 1,
+        }, {
+            From = {
+                BackgroundTransparency = 1,
+                Scale = 0.94,
+            },
+            Time = 0.18,
+            Easing = "Quad",
+            Direction = "Out",
+        }),
+
+        Hover = tween({ Scale = 1.06 }, { Time = 0.12 }),
+        Press = tween({ Scale = 0.94 }, { Time = 0.08 }),
+        Rest = tween({ Scale = 1 }, { Time = 0.12 }),
+    }),
+}, playGame)
+```
+
+รองรับ properties ที่ใช้บ่อย: `Size`, `Position`, `BackgroundTransparency`, `TextTransparency`, `ImageTransparency`, `Rotation`, `BackgroundColor`, `TextColor`, `ImageColor`, `Scale`
+
+### Overflow / AutoScroll / TextFit
+
+ใช้ `Overflow` เมื่อต้องการ clip ลูกไม่ให้หลุดกรอบ และใช้ `AutoScroll` เมื่อ content ยาวเกินกล่อง:
+
+```lua
+local AutoScroll, Column, MutedText = Mellow.pick("AutoScroll", "Column", "MutedText")
+
+AutoScroll({
+    Size = {"100%", 180},
+    ScrollBarThickness = 6,
+
+    Column({
+        Size = {"100%", 0},
+        AutomaticSize = "Y",
+        Gap = 8,
+
+        MutedText("Quest 1"),
+        MutedText("Quest 2"),
+        MutedText("Quest 3"),
+    }),
+})
+```
+
+ใช้ `TextFit` เมื่อตัวอักษรยาวและไม่อยากให้ล้น container:
+
+```lua
+local TextFit = Mellow.pick("TextFit")
+
+TextFit("Very long player name", {
+    Size = {"100%", 42},
+    MinTextSize = 12,
+    MaxTextSize = 24,
+})
+```
+
+ใน `StyleSheet` ใช้ `overflow = "clip"` เพื่อเปิด `ClipsDescendants` และใช้ `textFit = { min = 12, max = 22 }` เพื่อใส่ `UITextSizeConstraint` ให้อัตโนมัติ
+
+### Remote Action Binding
+
+`action(...)` ทำให้ปุ่มยิง RemoteEvent/RemoteFunction ได้สั้นขึ้น โดยหา remote จาก `ReplicatedStorage.Remotes` ก่อน แล้วค่อยหาใน `ReplicatedStorage`:
+
+```lua
+local PrimaryButton, action = Mellow.pick("PrimaryButton", "action")
+
+PrimaryButton("Buy", action("BuyItem", "Potion", 50))
+```
+
+ถ้าส่ง `RemoteEvent` หรือ `RemoteFunction` instance เข้ามาตรง ๆ ก็ใช้ได้:
+
+```lua
+PrimaryButton("Ready", action(ReplicatedStorage.Remotes.Ready))
+```
+
+### Input Mode / Focus
+
+Mellow track input ล่าสุดให้ UI ปรับตัวตาม PC/iPad/phone หรือ gamepad ได้:
+
+```lua
+local inputMode, isTouchInput, responsive = Mellow.pick("inputMode", "isTouchInput", "responsive")
+
+local mode = inputMode() -- "mouse" | "keyboard" | "touch" | "gamepad"
+local buttonHeight = isTouchInput() and 52 or 40
+local panelWidth = responsive({ phone = "94vw", tablet = "520px", desktop = "420px" })
+```
+
+Animation รองรับ `Focus` สำหรับ keyboard/gamepad selection:
+
+```lua
+PrimaryButton("Start", {
+    Animate = animation({
+        Focus = tween({ Scale = 1.06 }, { Time = 0.12 }),
+        Rest = tween({ Scale = 1 }, { Time = 0.12 }),
+    }),
+}, startGame)
+```
+
+### Dev Warnings / Debug Mode
+
+เปิด debug เฉพาะตอนพัฒนาเพื่อให้ Mellow เตือนเรื่อง class ที่หาไม่เจอ, element type ผิด, remote ไม่เจอ หรือ remote type ไม่ถูก:
+
+```lua
+local Debug = Mellow.pick("Debug")
+
+Debug(true)
+```
+
+ปิดไว้ใน production ได้ด้วย `Debug(false)` เพื่อลด noise ใน output
 
 ### React-like Runtime Features
 
@@ -426,6 +552,7 @@ rerender()  -- first render
 |---|---|---|
 | `UI.Screen(props)` | ScreenGui | Root container |
 | `UI.Frame(props)` | Frame | Container, transparent bg default |
+| `UI.Overflow(props)` | Frame หรือ ScrollingFrame | `Mode = "clip"` หรือ `"scroll"` |
 | `UI.VStack(props)` | Frame + UIListLayout | Vertical layout, ใช้ `Gap`, `Align`, `Justify`, `Padding` |
 | `UI.HStack(props)` | Frame + UIListLayout | Horizontal layout, ใช้ `Gap`, `Align`, `Justify`, `Padding` |
 | `UI.Column(props)` | Frame + UIListLayout | Alias ของ `VStack` |
@@ -437,9 +564,11 @@ rerender()  -- first render
 | `UI.Scale(value?)` | UIScale | Scale UI ตาม device |
 | `UI.AspectRatio(ratio?)` | UIAspectRatioConstraint | ล็อคอัตราส่วนรูป/การ์ด |
 | `UI.SizeConstraint(props)` | UISizeConstraint | MinSize/MaxSize สำหรับ responsive |
+| `UI.TextSizeConstraint(props)` | UITextSizeConstraint | MinTextSize/MaxTextSize |
 | `UI.Title(text, props?)` | TextLabel preset | Title text พร้อม default font/size |
 | `UI.MutedText(text, props?)` | TextLabel preset | ข้อความรอง สี muted |
 | `UI.TextLabel(text, props?)` | TextLabel | Static text |
+| `UI.TextFit(text, props?)` | TextLabel + UITextSizeConstraint | กัน text ล้นกรอบ |
 | `UI.Button(text, props?)` | TextButton | ใช้ `OnClick` property |
 | `UI.PrimaryButton(text, props?)` | TextButton compound | ปุ่ม primary พร้อม corner default |
 | `UI.SecondaryButton(text, props?)` | TextButton compound | ปุ่ม secondary พร้อม corner default |
@@ -447,6 +576,7 @@ rerender()  -- first render
 | `UI.ImageButton(id, props?)` | ImageButton | ใช้ `OnClick` property |
 | `UI.TextBox(placeholder, props?)` | TextBox | ใช้ `OnChanged` property |
 | `UI.ScrollingFrame(props)` | ScrollingFrame | ใช้ `CanvasSize` |
+| `UI.AutoScroll(props)` | ScrollingFrame | ตั้ง `AutomaticCanvasSize` ให้เอง |
 | `UI.ProgressBar(value, props?)` | Frame compound | `value` = 0–1 |
 | `UI.ListLayout(props?)` | UIListLayout | |
 | `UI.Padding(props)` | UIPadding | ใช้ `All`, `Top`, `Bottom`, `Left`, `Right` |
@@ -480,6 +610,12 @@ BackgroundColor = Color3.fromRGB(26, 26, 46)  -- หรือ Color3 โดย�
 ```lua
 OnClick   = function() ... end   -- Button, ImageButton
 OnChanged = function(text) end   -- TextBox
+```
+
+Remote binding แบบสั้น:
+
+```lua
+UI.PrimaryButton("Buy", UI.action("BuyItem", itemId, price))
 ```
 
 ### Children
@@ -552,19 +688,23 @@ UI.Button("Buy", UI.styles.PrimaryButton({
 
 ## Roadmap
 
-### v1 (ปัจจุบัน)
+### v1.1 (ปัจจุบัน)
 - Virtual element core (Luau)
 - Function components
 - Roblox GUI renderer จริง
 - Built-in components ครบชุด
 - Reactive useState + subscribe → re-render
-
-### v2
 - Diff/patch — re-render เฉพาะส่วนที่เปลี่ยน
 - Animation helpers (TweenService integration)
 - Context API
+- CSS-like StyleSheet
+- PC/iPad/phone responsive helpers
+- Overflow / AutoScroll / TextFit
+- Remote action binding
+- Input mode support
+- Dev warnings / Debug mode
 
-### v3
+### ถัดไป
 - Rojo template สำหรับ project structure
 - UI preview tool ใน plugin
 - Luau strict mode types ครบ

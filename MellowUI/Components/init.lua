@@ -9,6 +9,9 @@
 local Element = require(script.Parent.Parent.Runtime.Element)
 local Context = require(script.Parent.Parent.Runtime.Context)
 local Responsive = require(script.Parent.Parent.Runtime.Responsive)
+local Actions = require(script.Parent.Parent.Runtime.Actions)
+local Input = require(script.Parent.Parent.Runtime.Input)
+local Debug = require(script.Parent.Parent.Runtime.Debug)
 local create  = Element.create
 
 local Components = {}
@@ -156,6 +159,19 @@ local function mergeStyle(target, style)
     if style.color ~= nil then target.TextColor = resolveColor(style.color) end
     if style.font ~= nil then target.Font = style.font end
     if style.textSize ~= nil then target.TextSize = resolveStyleValue(style.textSize, "y") end
+    if style.textWrap ~= nil then target.TextWrapped = style.textWrap end
+    if style.textScaled ~= nil then target.TextScaled = style.textScaled end
+    if style.textTruncate ~= nil then target.TextTruncate = style.textTruncate end
+    if style.textFit ~= nil then
+        target.TextScaled = true
+        target.TextWrapped = true
+        target._StyleChildren = target._StyleChildren or {}
+        local fit = type(style.textFit) == "table" and style.textFit or {}
+        table.insert(target._StyleChildren, create("TextSizeConstraint", {
+            MinTextSize = fit.min or fit.Min or fit.MinTextSize or 12,
+            MaxTextSize = fit.max or fit.Max or fit.MaxTextSize or target.TextSize or 24,
+        }))
+    end
     if style.align ~= nil then target.Align = style.align end
     if style.justify ~= nil then target.Justify = style.justify end
     if style.opacity ~= nil then target.BackgroundTransparency = 1 - style.opacity end
@@ -176,16 +192,32 @@ local function mergeStyle(target, style)
             Ratio = style.aspect or style.aspectRatio,
         }))
     end
+
+    if style.animate ~= nil then target.Animate = style.animate end
+    if style.enter ~= nil or style.hover ~= nil or style.press ~= nil or style.rest ~= nil or style.update ~= nil then
+        target.Animate = target.Animate or {}
+        if style.enter then target.Animate.Enter = style.enter end
+        if style.hover then target.Animate.Hover = style.hover end
+        if style.press then target.Animate.Press = style.press end
+        if style.rest then target.Animate.Rest = style.rest end
+        if style.update then target.Animate.Update = style.update end
+    end
 end
 
 local function applyClassesAndStyle(props, target)
     local class = props and (props.class or props.Class)
     if type(class) == "string" then
+        if not styleRegistry[class] then
+            Debug.warn("Unknown style class: " .. class)
+        end
         mergeStyle(target, styleRegistry[class])
     elseif type(class) == "table" then
         if #class > 0 then
             for _, item in ipairs(class) do
                 if type(item) == "string" then
+                    if not styleRegistry[item] then
+                        Debug.warn("Unknown style class: " .. item)
+                    end
                     mergeStyle(target, styleRegistry[item])
                 else
                     mergeStyle(target, item)
@@ -267,6 +299,28 @@ function Components.StyleSheet(definitions)
     return definitions or {}
 end
 
+function Components.tween(to, options)
+    local spec = {}
+    options = options or {}
+    for key, value in pairs(options) do
+        spec[key] = value
+    end
+    spec.To = to
+    return spec
+end
+
+function Components.animation(spec)
+    return spec or {}
+end
+
+function Components.action(remote, ...)
+    return Actions.action(remote, ...)
+end
+
+function Components.Debug(value)
+    return Debug.setEnabled(value)
+end
+
 function Components.Provider(ctx, value, props)
     local children = props
     if type(props) == "function" then
@@ -289,6 +343,26 @@ end
 
 function Components.device()
     return Responsive.info()
+end
+
+function Components.inputMode()
+    return Input.mode()
+end
+
+function Components.isTouchInput()
+    return Input.isTouch()
+end
+
+function Components.isGamepadInput()
+    return Input.isGamepad()
+end
+
+function Components.isKeyboardInput()
+    return Input.isKeyboard()
+end
+
+function Components.isMouseInput()
+    return Input.isMouse()
 end
 
 function Components.breakpoint()
@@ -376,6 +450,20 @@ end
 -- Basic container frame, transparent background by default.
 function Components.Frame(props)
     return create("Frame", normalizeProps(props))
+end
+
+function Components.Overflow(props)
+    local merged = normalizeProps(props)
+    local mode = merged.Mode or merged.Overflow or "clip"
+    merged.Mode = nil
+    merged.Overflow = nil
+
+    if mode == "scroll" or mode == "auto" then
+        return Components.AutoScroll(merged)
+    end
+
+    merged.ClipsDescendants = merged.ClipsDescendants ~= nil and merged.ClipsDescendants or true
+    return create("Frame", merged)
 end
 
 function Components.VStack(props)
@@ -491,6 +579,10 @@ function Components.SizeConstraint(props)
     return create("SizeConstraint", props or {})
 end
 
+function Components.TextSizeConstraint(props)
+    return create("TextSizeConstraint", props or {})
+end
+
 function Components.Title(text: string, props)
     local merged = normalizeProps(props)
     merged.Size = merged.Size or {"100%", 44}
@@ -514,6 +606,23 @@ function Components.TextLabel(text: string, props)
     local merged = normalizeProps(props)
     if merged.Text == nil then merged.Text = text or "" end
     return create("TextLabel", merged)
+end
+
+function Components.TextFit(text: string, props)
+    local merged = normalizeProps(props)
+    local minTextSize = merged.MinTextSize or 12
+    local maxTextSize = merged.MaxTextSize or merged.TextSize or 24
+    merged.TextScaled = true
+    merged.TextWrapped = merged.TextWrapped ~= nil and merged.TextWrapped or true
+    merged.TextTruncate = merged.TextTruncate or "AtEnd"
+    merged.Children = merged.Children or {}
+    table.insert(merged.Children, Components.TextSizeConstraint({
+        MinTextSize = minTextSize,
+        MaxTextSize = maxTextSize,
+    }))
+    merged.MinTextSize = nil
+    merged.MaxTextSize = nil
+    return Components.TextLabel(text, merged)
 end
 
 -- Button(text, props?)
@@ -561,6 +670,15 @@ end
 -- Scrollable container. Set CanvasSize for scroll range.
 function Components.ScrollingFrame(props)
     return create("ScrollingFrame", normalizeProps(props))
+end
+
+function Components.AutoScroll(props)
+    local merged = normalizeProps(props)
+    merged.AutomaticCanvasSize = merged.AutomaticCanvasSize or "Y"
+    merged.CanvasSize = merged.CanvasSize or {0, 0}
+    merged.ScrollingDirection = merged.ScrollingDirection or "Y"
+    merged.ScrollBarThickness = merged.ScrollBarThickness ~= nil and merged.ScrollBarThickness or 6
+    return create("ScrollingFrame", merged)
 end
 
 -- ProgressBar(value, props?)

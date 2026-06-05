@@ -9,9 +9,9 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Mellow = require(ReplicatedStorage.MellowUI)
 
-local App, Screen, SafeArea, CenterCard, Column, Row, Title, MutedText,
+local App, Screen, SafeArea, CenterCard, Column, Row, Title, TextFit, MutedText,
     PrimaryButton, SecondaryButton, ProgressBar, store, computed, context,
-    useContext, provide, cleanup, responsive, StyleSheet, color, Theme =
+    useContext, provide, cleanup, responsive, inputMode, AutoScroll, StyleSheet, color, Theme, Debug =
     Mellow.pick(
         "App",
         "Screen",
@@ -20,6 +20,7 @@ local App, Screen, SafeArea, CenterCard, Column, Row, Title, MutedText,
         "Column",
         "Row",
         "Title",
+        "TextFit",
         "MutedText",
         "PrimaryButton",
         "SecondaryButton",
@@ -31,10 +32,15 @@ local App, Screen, SafeArea, CenterCard, Column, Row, Title, MutedText,
         "provide",
         "cleanup",
         "responsive",
+        "inputMode",
+        "AutoScroll",
         "StyleSheet",
         "color",
-        "Theme"
+        "Theme",
+        "Debug"
     )
+
+Debug(true)
 
 Theme({
     Primary = "#8050ff",
@@ -93,8 +99,10 @@ local function Header()
         Size = {"100%", 88},
         Gap = 6,
 
-        Title(player.name .. " Loadout", {
+        TextFit(player.name .. " Loadout", {
             Size = {"100%", 38},
+            MinTextSize = 16,
+            MaxTextSize = 24,
         }),
 
         MutedText(levelLine(), {
@@ -151,14 +159,25 @@ local function Body()
     end
 
     if tab == "Inventory" then
-        return Column({
+        return AutoScroll({
             Size = {"100%", 96},
-            Gap = 8,
+            ScrollBarImageColor = color("Primary"),
 
-            MutedText("No inventory grid yet. This panel can grow separately."),
-            SecondaryButton("Sort Items", function()
-                print("[Mellow] Sort inventory")
-            end),
+            Column({
+                Size = {"100%", 0},
+                AutomaticSize = "Y",
+                Gap = 8,
+
+                MutedText("Input: " .. inputMode()),
+                MutedText("Inventory list can grow without escaping the panel."),
+                SecondaryButton("Sort Items", function()
+                    print("[Mellow] Sort inventory")
+                end),
+                MutedText("Slot 01 - Potion"),
+                MutedText("Slot 02 - Charm"),
+                MutedText("Slot 03 - Empty"),
+                MutedText("Slot 04 - Empty"),
+            }),
         })
     end
 

@@ -42,7 +42,12 @@
         UI.computed(fn)       → derived callable State
         UI.store(table)       → table of callable States
         UI.responsive(map)    → value for phone/tablet/desktop
+        UI.inputMode()        → "mouse" | "keyboard" | "touch" | "gamepad"
         UI.StyleSheet(table)  → CSS-like class definitions
+        UI.tween(to, options?) → animation tween spec
+        UI.animation(spec)    → animation state table
+        UI.action(remote, ...boundArgs) → RemoteEvent/RemoteFunction callback
+        UI.Debug(true/false)  → enable dev warnings
         UI.device()           → current device info
         UI.breakpoint()       → "phone" | "tablet" | "desktop"
         UI.isPhone/tablet/desktop()
@@ -58,6 +63,7 @@
     Built-in components (all return Elements):
         UI.Screen(props)
         UI.Frame(props)
+        UI.Overflow(props)
         UI.VStack(props)
         UI.HStack(props)
         UI.Column(props)
@@ -69,8 +75,10 @@
         UI.Scale(value?)
         UI.AspectRatio(ratio?)
         UI.SizeConstraint(props)
+        UI.TextSizeConstraint(props)
         UI.Title(text, props?)
         UI.MutedText(text, props?)
+        UI.TextFit(text, props?)
         UI.Provider(ctx, value, props)
         UI.TextLabel(text, props?)
         UI.Button(text, props?)
@@ -80,6 +88,7 @@
         UI.ImageButton(imageId, props?)
         UI.TextBox(placeholder, props?)
         UI.ScrollingFrame(props)
+        UI.AutoScroll(props)
         UI.ProgressBar(value, props?)
         UI.ListLayout(props?)
         UI.Padding(props)
@@ -98,6 +107,7 @@ local Components = require(script.Components)
 -- ─── Core ────────────────────────────────────────────────────────────────────
 
 local MellowUI = {}
+MellowUI.Version = "1.1"
 
 -- createElement(type, props, children?) — main factory
 MellowUI.createElement = Element.create
@@ -137,10 +147,15 @@ MellowUI.store = State.store
 MellowUI.computed = State.computed
 MellowUI.responsive = Components.responsive
 MellowUI.device = Components.device
+MellowUI.inputMode = Components.inputMode
 MellowUI.breakpoint = Components.breakpoint
 MellowUI.isPhone = Components.isPhone
 MellowUI.isTablet = Components.isTablet
 MellowUI.isDesktop = Components.isDesktop
+MellowUI.isTouchInput = Components.isTouchInput
+MellowUI.isGamepadInput = Components.isGamepadInput
+MellowUI.isKeyboardInput = Components.isKeyboardInput
+MellowUI.isMouseInput = Components.isMouseInput
 
 MellowUI.context = Context.create
 MellowUI.useContext = Components.useContext
@@ -154,6 +169,10 @@ MellowUI.isElement = Element.isElement
 -- Theme helpers
 MellowUI.Theme = Components.Theme
 MellowUI.StyleSheet = Components.StyleSheet
+MellowUI.tween = Components.tween
+MellowUI.animation = Components.animation
+MellowUI.action = Components.action
+MellowUI.Debug = Components.Debug
 MellowUI.color = Components.color
 MellowUI.styles = Components.styles
 
@@ -161,6 +180,7 @@ MellowUI.styles = Components.styles
 
 MellowUI.Screen        = Components.Screen
 MellowUI.Frame         = Components.Frame
+MellowUI.Overflow      = Components.Overflow
 MellowUI.VStack        = Components.VStack
 MellowUI.HStack        = Components.HStack
 MellowUI.Column        = Components.Column
@@ -172,9 +192,11 @@ MellowUI.SafeArea      = Components.SafeArea
 MellowUI.Scale         = Components.Scale
 MellowUI.AspectRatio   = Components.AspectRatio
 MellowUI.SizeConstraint= Components.SizeConstraint
+MellowUI.TextSizeConstraint= Components.TextSizeConstraint
 MellowUI.Title         = Components.Title
 MellowUI.MutedText     = Components.MutedText
 MellowUI.TextLabel     = Components.TextLabel
+MellowUI.TextFit       = Components.TextFit
 MellowUI.Button        = Components.Button
 MellowUI.PrimaryButton = Components.PrimaryButton
 MellowUI.SecondaryButton= Components.SecondaryButton
@@ -182,6 +204,7 @@ MellowUI.ImageLabel    = Components.ImageLabel
 MellowUI.ImageButton   = Components.ImageButton
 MellowUI.TextBox       = Components.TextBox
 MellowUI.ScrollingFrame= Components.ScrollingFrame
+MellowUI.AutoScroll    = Components.AutoScroll
 MellowUI.ProgressBar   = Components.ProgressBar
 MellowUI.ListLayout    = Components.ListLayout
 MellowUI.Padding       = Components.Padding

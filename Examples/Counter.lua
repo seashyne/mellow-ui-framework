@@ -10,7 +10,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Mellow = require(ReplicatedStorage.MellowUI)
 
 local Mount, Screen, CenterCard, Column, Row, Title,
-    PrimaryButton, SecondaryButton, state, color, Theme =
+    PrimaryButton, SecondaryButton, state, color, Theme, tween, animation =
     Mellow.pick(
         "App",
         "Screen",
@@ -22,7 +22,9 @@ local Mount, Screen, CenterCard, Column, Row, Title,
         "SecondaryButton",
         "state",
         "color",
-        "Theme"
+        "Theme",
+        "tween",
+        "animation"
     )
 
 Theme({
@@ -43,6 +45,20 @@ local function Counter()
         CenterCard({
             Name = "Card",
             Size = {320, 220},
+            Animate = animation({
+                Enter = tween({
+                    BackgroundTransparency = 0,
+                    Scale = 1,
+                }, {
+                    From = {
+                        BackgroundTransparency = 1,
+                        Scale = 0.94,
+                    },
+                    Time = 0.18,
+                    Easing = "Quad",
+                    Direction = "Out",
+                }),
+            }),
 
             Column({
                 Size = {"100%", "100%"},
@@ -61,6 +77,11 @@ local function Counter()
                     SecondaryButton("-", {
                         Size = {70, 44},
                         TextSize = 24,
+                        Animate = animation({
+                            Hover = tween({ Scale = 1.06 }, { Time = 0.12 }),
+                            Press = tween({ Scale = 0.94 }, { Time = 0.08 }),
+                            Rest = tween({ Scale = 1 }, { Time = 0.12 }),
+                        }),
                     }, function()
                         count(count() - 1)
                     end),
@@ -68,6 +89,11 @@ local function Counter()
                     SecondaryButton("0", {
                         Size = {70, 44},
                         TextColor = color("TextMuted"),
+                        Animate = animation({
+                            Hover = tween({ Scale = 1.06 }, { Time = 0.12 }),
+                            Press = tween({ Scale = 0.94 }, { Time = 0.08 }),
+                            Rest = tween({ Scale = 1 }, { Time = 0.12 }),
+                        }),
                     }, function()
                         count(0)
                     end),
@@ -75,6 +101,11 @@ local function Counter()
                     PrimaryButton("+", {
                         Size = {70, 44},
                         TextSize = 24,
+                        Animate = animation({
+                            Hover = tween({ Scale = 1.06 }, { Time = 0.12 }),
+                            Press = tween({ Scale = 0.94 }, { Time = 0.08 }),
+                            Rest = tween({ Scale = 1 }, { Time = 0.12 }),
+                        }),
                     }, function()
                         count(count() + 1)
                     end),
