@@ -39,7 +39,9 @@ local function queueState(state)
 end
 
 local function notifyState(state)
+    local Debug = require(script.Parent.Debug)
     local newValue = state.value
+    Debug.stateChanged(state, newValue)
     local snapshot = table.clone(state._listeners)
     for _, listener in ipairs(snapshot) do
         listener(newValue)

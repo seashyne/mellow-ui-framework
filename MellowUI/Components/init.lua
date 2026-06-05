@@ -11,6 +11,11 @@ local State = require(script.Parent.Parent.Runtime.State)
 local Context = require(script.Parent.Parent.Runtime.Context)
 local Responsive = require(script.Parent.Parent.Runtime.Responsive)
 local Actions = require(script.Parent.Parent.Runtime.Actions)
+local Commands = require(script.Parent.Parent.Runtime.Commands)
+local Forms = require(script.Parent.Parent.Runtime.Forms)
+local Navigation = require(script.Parent.Parent.Runtime.Navigation)
+local ThemeRuntime = require(script.Parent.Parent.Runtime.Theme)
+local DevToolsRuntime = require(script.Parent.Parent.Runtime.DevTools)
 local Input = require(script.Parent.Parent.Runtime.Input)
 local Debug = require(script.Parent.Parent.Runtime.Debug)
 local create  = Element.create
@@ -293,6 +298,18 @@ function Components.Theme(tokens)
     return theme
 end
 
+function Components.ThemeTokens(tokens)
+    return ThemeRuntime.extend(tokens)
+end
+
+function Components.variant(path, props)
+    local result = ThemeRuntime.variant(path, props)
+    if result.BackgroundColor then result.BackgroundColor = resolveColor(result.BackgroundColor) end
+    if result.TextColor then result.TextColor = resolveColor(result.TextColor) end
+    if result.Color then result.Color = resolveColor(result.Color) end
+    return result
+end
+
 function Components.StyleSheet(definitions)
     for name, style in pairs(definitions or {}) do
         styleRegistry[name] = style
@@ -334,12 +351,63 @@ function Components.action(remote, ...)
     return Actions.action(remote, ...)
 end
 
+function Components.command(name, ...)
+    return Commands.command(name, ...)
+end
+
+Components.on = Components.command
+
+function Components.registerCommand(name, handler)
+    return Commands.register(name, handler)
+end
+
+function Components.runCommand(name, ...)
+    return Commands.run(name, ...)
+end
+
+function Components.field(initial, rules)
+    return Forms.field(initial, rules)
+end
+
+function Components.form(fields)
+    return Forms.form(fields)
+end
+
+function Components.validate(value, rules)
+    return Forms.validate(value, rules)
+end
+
+function Components.debounce(callback, delaySeconds)
+    return Forms.debounce(callback, delaySeconds)
+end
+
+Components.validators = Forms.validators
+
+function Components.router(initial)
+    return Navigation.router(initial)
+end
+
+function Components.modal()
+    return Navigation.modal()
+end
+
+function Components.toasts()
+    return Navigation.toasts()
+end
+
 function Components.Debug(value)
     return Debug.setEnabled(value)
 end
 
 function Components.Profile(value)
     return Debug.profile(value)
+end
+
+function Components.screen(name, component)
+    return {
+        Name = name,
+        Component = component,
+    }
 end
 
 function Components.Provider(ctx, value, props)
@@ -662,6 +730,10 @@ function Components.SecondaryButton(text: string, props, onClick)
     return Components.Button(text, Components.styles.SecondaryButton(normalizeActionProps(props, onClick)))
 end
 
+function Components.DangerButton(text: string, props, onClick)
+    return Components.Button(text, Components.styles.PrimaryButton(Components.variant("button.danger", normalizeActionProps(props, onClick))))
+end
+
 -- ImageLabel(imageId, props?)
 -- Displays a Roblox asset image.
 -- imageId should be a full asset URI: "rbxassetid://12345678"
@@ -685,6 +757,26 @@ function Components.TextBox(placeholder: string, props)
     local merged = normalizeProps(props)
     if merged.PlaceholderText == nil then merged.PlaceholderText = placeholder or "" end
     return create("TextBox", merged)
+end
+
+function Components.FieldBox(field, placeholder, props)
+    local merged = field:props(normalizeProps(props))
+    local errorText = field.error()
+    local children = {}
+    appendChildren(children, merged.Children)
+    merged.Children = nil
+
+    return Components.Column({
+        Size = merged.ContainerSize or {"100%", 70},
+        Gap = 4,
+
+        Components.TextBox(placeholder, merged),
+        errorText and Components.MutedText(errorText, {
+            Size = {"100%", 18},
+            TextColor = "#ff6b6b",
+        }) or nil,
+        children,
+    })
 end
 
 -- ScrollingFrame(props)
@@ -767,6 +859,156 @@ function Components.VirtualList(props)
     }
 
     return Components.AutoScroll(merged)
+end
+
+function Components.RouterView(router, screens, props)
+    local route = router.route()
+    local params = router.params()
+    local component = screens and screens[route]
+    local merged = normalizeProps(props)
+
+    if not component then
+        return Components.Frame(merged)
+    end
+
+    if type(component) == "table" and component.Component then
+        component = component.Component
+    end
+
+    return create(component, {
+        Router = router,
+        Params = params,
+        Children = merged.Children,
+    })
+end
+
+function Components.ModalLayer(modalState, screens, props)
+    local current = modalState.current()
+    if not current then
+        return nil
+    end
+
+    local modalProps = modalState.props()
+    local component = screens and screens[current]
+    if not component then
+        return nil
+    end
+    if type(component) == "table" and component.Component then
+        component = component.Component
+    end
+
+    return Components.Frame({
+        Size = {"100%", "100%"},
+        BackgroundColor = "#000000",
+        BackgroundTransparency = 0.35,
+        ZIndex = props and props.ZIndex or 100,
+
+        Components.Center({
+            create(component, {
+                Modal = modalState,
+                Props = modalProps,
+            }),
+        }),
+    })
+end
+
+function Components.ToastLayer(toastApi, props)
+    local list = toastApi.list()
+    local children = {}
+
+    for index, toast in ipairs(list) do
+        table.insert(children, Components.Card({
+            Key = toast.id,
+            Size = {280, 42},
+            LayoutOrder = index,
+            Padding = 10,
+            BackgroundColor = toast.kind == "error" and "#4a1d22" or theme.SurfaceRaised,
+
+            Components.MutedText(toast.message, {
+                Size = {"100%", 20},
+                TextColor = toast.kind == "error" and "#ffb3b8" or theme.Text,
+            }),
+        }))
+    end
+
+    return Components.Frame({
+        Size = {"100%", "100%"},
+        BackgroundTransparency = 1,
+        ZIndex = props and props.ZIndex or 200,
+
+        Components.Column({
+            Size = {300, "100%"},
+            Position = {"100%", 16},
+            AnchorPoint = {1, 0},
+            Gap = 8,
+            Align = "Right",
+            Children = children,
+        }),
+    })
+end
+
+function Components.ConfirmModal(options)
+    options = options or {}
+    return Components.Card({
+        Size = options.Size or {320, 170},
+        Padding = 16,
+
+        Components.Column({
+            Size = {"100%", "100%"},
+            Gap = 12,
+
+            Components.Title(options.Title or "Confirm", {
+                Size = {"100%", 34},
+            }),
+            Components.MutedText(options.Message or "Are you sure?", {
+                Size = {"100%", 42},
+            }),
+            Components.Row({
+                Size = {"100%", 44},
+                Gap = 8,
+                Components.SecondaryButton(options.CancelText or "Cancel", {
+                    Size = {"50%", 40},
+                }, options.OnCancel),
+                Components.PrimaryButton(options.ConfirmText or "OK", {
+                    Size = {"50%", 40},
+                }, options.OnConfirm),
+            }),
+        }),
+    })
+end
+
+function Components.DevTools(props)
+    local info = DevToolsRuntime.info()
+    local render = info.render or {}
+    local state = info.state
+    local stateText = state and tostring(state.value) or "none"
+
+    return Components.Frame({
+        Size = props and props.Size or {310, 126},
+        Position = props and props.Position or {8, 8},
+        BackgroundColor = "#111116",
+        BackgroundTransparency = 0.12,
+        ZIndex = props and props.ZIndex or 1000,
+        BorderSizePixel = 0,
+
+        Components.Corner(8),
+        Components.Padding({ All = 10 }),
+        Components.Column({
+            Size = {"100%", "100%"},
+            Gap = 4,
+            Align = "Left",
+
+            Components.MutedText("Mellow DevTools", { Size = {"100%", 18}, TextColor = "#ffffff" }),
+            Components.MutedText("render " .. string.format("%.2f", (render.elapsed or 0) * 1000) .. "ms"
+                .. " | patch " .. tostring(render.patched or 0)
+                .. " | mount " .. tostring(render.mounted or 0), { Size = {"100%", 18} }),
+            Components.MutedText("memo " .. tostring(render.memoSkipped or 0)
+                .. " | prop " .. tostring(render.propUpdates or 0)
+                .. " | destroy " .. tostring(render.destroyed or 0), { Size = {"100%", 18} }),
+            Components.MutedText("input " .. info.input .. " | " .. info.breakpoint, { Size = {"100%", 18} }),
+            Components.MutedText("last state: " .. stateText, { Size = {"100%", 18} }),
+        }),
+    })
 end
 
 -- ProgressBar(value, props?)

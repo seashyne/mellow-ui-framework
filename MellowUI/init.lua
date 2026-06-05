@@ -49,6 +49,9 @@
         UI.tween(to, options?) → animation tween spec
         UI.animation(spec)    → animation state table
         UI.action(remote, ...boundArgs) → RemoteEvent/RemoteFunction callback
+        UI.command(name, ...boundArgs) → command/local-or-remote callback
+        UI.field/form/validators       → form helpers
+        UI.router/modal/toasts         → navigation helpers
         UI.Debug(true/false)  → enable dev warnings
         UI.Profile(true/false) → render timing + node counters
         UI.device()           → current device info
@@ -87,12 +90,18 @@
         UI.Button(text, props?)
         UI.PrimaryButton(text, props?)
         UI.SecondaryButton(text, props?)
+        UI.DangerButton(text, props?)
         UI.ImageLabel(imageId, props?)
         UI.ImageButton(imageId, props?)
         UI.TextBox(placeholder, props?)
+        UI.FieldBox(field, placeholder, props?)
         UI.ScrollingFrame(props)
         UI.AutoScroll(props)
         UI.VirtualList(props)
+        UI.RouterView(router, screens, props?)
+        UI.ModalLayer(modal, screens, props?)
+        UI.ToastLayer(toasts, props?)
+        UI.DevTools(props?)
         UI.ProgressBar(value, props?)
         UI.ListLayout(props?)
         UI.Padding(props)
@@ -111,7 +120,7 @@ local Components = require(script.Components)
 -- ─── Core ────────────────────────────────────────────────────────────────────
 
 local MellowUI = {}
-MellowUI.Version = "1.2"
+MellowUI.Version = "1.3"
 
 -- createElement(type, props, children?) — main factory
 MellowUI.createElement = Element.create
@@ -175,10 +184,25 @@ MellowUI.isElement = Element.isElement
 
 -- Theme helpers
 MellowUI.Theme = Components.Theme
+MellowUI.ThemeTokens = Components.ThemeTokens
 MellowUI.StyleSheet = Components.StyleSheet
+MellowUI.variant = Components.variant
 MellowUI.tween = Components.tween
 MellowUI.animation = Components.animation
 MellowUI.action = Components.action
+MellowUI.command = Components.command
+MellowUI.on = Components.on
+MellowUI.registerCommand = Components.registerCommand
+MellowUI.runCommand = Components.runCommand
+MellowUI.field = Components.field
+MellowUI.form = Components.form
+MellowUI.validate = Components.validate
+MellowUI.debounce = Components.debounce
+MellowUI.validators = Components.validators
+MellowUI.router = Components.router
+MellowUI.screen = Components.screen
+MellowUI.modal = Components.modal
+MellowUI.toasts = Components.toasts
 MellowUI.Debug = Components.Debug
 MellowUI.Profile = Components.Profile
 MellowUI.color = Components.color
@@ -208,12 +232,19 @@ MellowUI.TextFit       = Components.TextFit
 MellowUI.Button        = Components.Button
 MellowUI.PrimaryButton = Components.PrimaryButton
 MellowUI.SecondaryButton= Components.SecondaryButton
+MellowUI.DangerButton  = Components.DangerButton
 MellowUI.ImageLabel    = Components.ImageLabel
 MellowUI.ImageButton   = Components.ImageButton
 MellowUI.TextBox       = Components.TextBox
+MellowUI.FieldBox      = Components.FieldBox
 MellowUI.ScrollingFrame= Components.ScrollingFrame
 MellowUI.AutoScroll    = Components.AutoScroll
 MellowUI.VirtualList   = Components.VirtualList
+MellowUI.RouterView    = Components.RouterView
+MellowUI.ModalLayer    = Components.ModalLayer
+MellowUI.ToastLayer    = Components.ToastLayer
+MellowUI.ConfirmModal  = Components.ConfirmModal
+MellowUI.DevTools      = Components.DevTools
 MellowUI.ProgressBar   = Components.ProgressBar
 MellowUI.ListLayout    = Components.ListLayout
 MellowUI.Padding       = Components.Padding

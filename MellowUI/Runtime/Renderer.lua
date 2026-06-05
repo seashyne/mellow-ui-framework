@@ -221,7 +221,7 @@ local function applyGuiObjectProps(instance: GuiObject, props: { [string]: any }
 end
 
 local function applyTextProps(instance: TextLabel | TextButton | TextBox, props)
-    if props.Text            then instance.Text               = tostring(props.Text)   end
+    if props.Text ~= nil     then instance.Text               = tostring(props.Text)   end
     if props.TextColor       then applyColor(instance, "TextColor3", props.TextColor)  end
     if props.TextSize        then instance.TextSize           = props.TextSize         end
     if props.Font            then

@@ -3,11 +3,19 @@
 React-like declarative UI framework สำหรับ Roblox Studio
 แปลงมาจาก Python v1 prototype ให้ทำงานกับ Roblox GUI จริง
 
-Current version: **v1.2**
+Current version: **v1.3**
 
 ---
 
 ## Release Notes
+
+### v1.3
+- เพิ่ม command system ผ่าน `command`, `on`, `registerCommand` และ `runCommand` สำหรับ bind local handler หรือ fallback ไป remote action
+- เพิ่ม form helpers: `field`, `form`, `validate`, `debounce` และ `validators` สำหรับ input validation
+- เพิ่ม navigation helpers: `router`, `screen`, `modal`, `toasts`, `RouterView`, `ModalLayer`, `ToastLayer` และ `ConfirmModal`
+- เพิ่ม theme tokens/variants ผ่าน `ThemeTokens` และ `variant(...)` พร้อม `DangerButton`
+- เพิ่ม DevTools overlay และ `DevTools.info()` สำหรับดู render, state, input mode และ breakpoint ระหว่างพัฒนา
+- เพิ่ม `Examples/SystemsApp.lua` เป็นตัวอย่างรวม command, form, router, modal, toast และ DevTools
 
 ### v1.2
 - เพิ่ม `memo(...)` สำหรับ cache component render เมื่อ props ไม่เปลี่ยน
@@ -33,8 +41,13 @@ MellowUI/
 │   ├── Renderer.lua          ← Roblox GUI renderer + diff/patch
 │   ├── Animation.lua         ← TweenService helpers
 │   ├── Actions.lua           ← Remote action binding
+│   ├── Commands.lua          ← command/local-or-remote actions
+│   ├── Forms.lua             ← fields, forms, validators, debounce
+│   ├── Navigation.lua        ← router, modal, toast state helpers
+│   ├── Theme.lua             ← theme tokens and variants
 │   ├── Input.lua             ← mouse/keyboard/touch/gamepad mode
-│   └── Debug.lua             ← dev warnings
+│   ├── Debug.lua             ← dev warnings and profiling
+│   └── DevTools.lua          ← runtime debug snapshots
 └── Components/
     └── init.lua              ← built-in component helpers
 ```
@@ -307,6 +320,108 @@ PrimaryButton("Buy", action("BuyItem", "Potion", 50))
 PrimaryButton("Ready", action(ReplicatedStorage.Remotes.Ready))
 ```
 
+### Event Sugar / Command System
+
+ใช้ `command(...)` หรือ alias `on(...)` เพื่อแยก action ออกจาก component:
+
+```lua
+local PrimaryButton, command, registerCommand =
+    Mellow.pick("PrimaryButton", "command", "registerCommand")
+
+registerCommand("inventory.sort", function()
+    print("sort inventory locally")
+end)
+
+PrimaryButton("Sort", command("inventory.sort"))
+PrimaryButton("Buy", command("BuyItem", "Potion", 50)) -- fallback ไป remote ถ้าไม่มี local handler
+```
+
+เหมาะกับเกมใหญ่ เพราะปุ่มไม่ต้องมี `OnClick = function() ... end` กระจายทุกไฟล์
+
+### Form / Input Validation
+
+ใช้ `field`, `form`, `validators`, `debounce` สำหรับ settings, redeem code, search, username:
+
+```lua
+local field, form, validators, TextBox, PrimaryButton =
+    Mellow.pick("field", "form", "validators", "TextBox", "PrimaryButton")
+
+local code = field("", {
+    validators.required("Code required"),
+    validators.min(4, "Code is too short"),
+})
+
+local redeemForm = form({ code = code })
+
+TextBox("Redeem code", code:props({
+    Size = {"100%", 42},
+}))
+
+PrimaryButton("Redeem", redeemForm:submit(function(values)
+    print(values.code)
+end))
+```
+
+### Navigation / Modal / Toast
+
+ใช้ `router`, `RouterView`, `modal`, `ModalLayer`, `toasts`, `ToastLayer` เพื่อไม่ให้ screen state กระจาย:
+
+```lua
+local router, RouterView, modal, ModalLayer, toasts, ToastLayer =
+    Mellow.pick("router", "RouterView", "modal", "ModalLayer", "toasts", "ToastLayer")
+
+local appRouter = router("shop")
+local appModal = modal()
+local toast = toasts()
+
+local screens = {
+    shop = ShopScreen,
+    inventory = InventoryScreen,
+}
+
+Screen({
+    RouterView(appRouter, screens),
+    ModalLayer(appModal, {
+        confirmBuy = ConfirmBuyModal,
+    }),
+    ToastLayer(toast),
+})
+```
+
+เปิดหน้า:
+
+```lua
+appRouter:push("inventory")
+appRouter:back()
+appModal:open("confirmBuy", { itemId = "Potion" })
+toast:push("Bought Potion")
+```
+
+### Theme Tokens / Variants
+
+ใช้ `ThemeTokens` เพิ่ม spacing, typography, shadow/elevation และ component variants:
+
+```lua
+local ThemeTokens, variant, PrimaryButton =
+    Mellow.pick("ThemeTokens", "variant", "PrimaryButton")
+
+ThemeTokens({
+    spacing = { sm = 8, md = 12, lg = 16 },
+    variants = {
+        button = {
+            danger = { BackgroundColor = "#e5484d", TextColor = "#ffffff" },
+        },
+        panel = {
+            compact = { Padding = 10, Radius = 8 },
+        },
+    },
+})
+
+PrimaryButton("Delete", variant("button.danger", {
+    Size = {120, 40},
+}))
+```
+
 ### Input Mode / Focus
 
 Mellow track input ล่าสุดให้ UI ปรับตัวตาม PC/iPad/phone หรือ gamepad ได้:
@@ -341,6 +456,21 @@ Debug(true)
 ```
 
 ปิดไว้ใน production ได้ด้วย `Debug(false)` เพื่อลด noise ใน output
+
+### DevTools Overlay
+
+ใช้ `DevTools()` เพื่อแสดงข้อมูลในเกมตอนทดสอบ: render ms, mount/patch/destroy, memo skip, prop binding, input mode, breakpoint และ state ล่าสุด:
+
+```lua
+local DevTools, Profile = Mellow.pick("DevTools", "Profile")
+
+Profile(true)
+
+Screen({
+    AppContent(),
+    DevTools(),
+})
+```
 
 ### React-like Runtime Features
 
@@ -663,12 +793,18 @@ rerender()  -- first render
 | `UI.Button(text, props?)` | TextButton | ใช้ `OnClick` property |
 | `UI.PrimaryButton(text, props?)` | TextButton compound | ปุ่ม primary พร้อม corner default |
 | `UI.SecondaryButton(text, props?)` | TextButton compound | ปุ่ม secondary พร้อม corner default |
+| `UI.DangerButton(text, props?)` | TextButton compound | ปุ่ม danger variant |
 | `UI.ImageLabel(id, props?)` | ImageLabel | `id` = "rbxassetid://..." |
 | `UI.ImageButton(id, props?)` | ImageButton | ใช้ `OnClick` property |
 | `UI.TextBox(placeholder, props?)` | TextBox | ใช้ `OnChanged` property |
 | `UI.ScrollingFrame(props)` | ScrollingFrame | ใช้ `CanvasSize` |
 | `UI.AutoScroll(props)` | ScrollingFrame | ตั้ง `AutomaticCanvasSize` ให้เอง |
 | `UI.VirtualList(props)` | ScrollingFrame compound | Render เฉพาะ item ที่เห็น |
+| `UI.RouterView(router, screens)` | Function component | แสดง screen ปัจจุบัน |
+| `UI.ModalLayer(modal, screens)` | Overlay compound | แสดง modal ปัจจุบัน |
+| `UI.ToastLayer(toasts)` | Overlay compound | แสดง toast stack |
+| `UI.ConfirmModal(props)` | Card compound | confirm dialog |
+| `UI.DevTools(props?)` | Overlay panel | render/input/debug info |
 | `UI.ProgressBar(value, props?)` | Frame compound | `value` = 0–1 |
 | `UI.ListLayout(props?)` | UIListLayout | |
 | `UI.Padding(props)` | UIPadding | ใช้ `All`, `Top`, `Bottom`, `Left`, `Right` |
@@ -789,12 +925,13 @@ UI.Button("Buy", UI.styles.PrimaryButton({
 | `Examples/Counter.lua` | Counter reactive ด้วย useState |
 | `Examples/LoadingScreen.lua` | Loading bar animate พร้อม unmount |
 | `Examples/ShopUI.lua` | Shop UI เต็มรูปแบบ: ScrollingFrame, dynamic list |
+| `Examples/SystemsApp.lua` | Commands, form validation, router, modal, toast, DevTools |
 
 ---
 
 ## Roadmap
 
-### v1.2 (ปัจจุบัน)
+### v1.3 (ปัจจุบัน)
 - Virtual element core (Luau)
 - Function components
 - Roblox GUI renderer จริง
@@ -814,6 +951,11 @@ UI.Button("Buy", UI.styles.PrimaryButton({
 - fine-grained state prop binding
 - VirtualList
 - render profiler timing
+- command system
+- form/input validation
+- router/modal/toast
+- theme tokens/variants
+- DevTools overlay
 
 ### ถัดไป
 - Rojo template สำหรับ project structure

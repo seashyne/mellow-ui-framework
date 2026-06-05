@@ -3,6 +3,8 @@ local Debug = {}
 local enabled = false
 local profiling = false
 local counts = {}
+local latestRender = nil
+local latestState = nil
 
 function Debug.setEnabled(value)
     enabled = value == true
@@ -38,6 +40,7 @@ function Debug.count(name)
 end
 
 function Debug.render(stats)
+    latestRender = stats
     if not profiling then return end
     warn(string.format(
         "[MellowUI] render %.2fms | mounted=%d patched=%d destroyed=%d memoSkipped=%d propUpdates=%d",
@@ -48,6 +51,22 @@ function Debug.render(stats)
         stats.memoSkipped or 0,
         stats.propUpdates or 0
     ))
+end
+
+function Debug.stateChanged(state, value)
+    latestState = {
+        state = state,
+        value = value,
+        time = os.clock(),
+    }
+end
+
+function Debug.lastRender()
+    return latestRender
+end
+
+function Debug.lastState()
+    return latestState
 end
 
 return Debug
